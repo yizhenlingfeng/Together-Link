@@ -172,29 +172,6 @@ public final class AssetLockManager
         return modelBlockId(player == null ? null : player.getEntityWorld(), pos);
     }
 
-    /** Whether {@code folder} contains at least one film the player may not edit. */
-    public static boolean hasLockedFilmUnder(String folder, UUID playerId)
-    {
-        if (folder == null)
-        {
-            return false;
-        }
-
-        String prefix = folder.endsWith("/") ? folder : folder + "/";
-
-        for (AssetLock lock : locks.values())
-        {
-            if (lock.type == AssetLockType.FILM
-                && (lock.assetId.equals(folder) || lock.assetId.startsWith(prefix))
-                && !canEdit(playerId, AssetLockType.FILM, lock.assetId))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     /* Mutation */
 
     /**

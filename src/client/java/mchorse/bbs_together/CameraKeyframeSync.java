@@ -34,17 +34,6 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
 
 public final class CameraKeyframeSync {
-    public static final int EDITOR_CAMERA = 0;
-    public static final int EDITOR_REPLAY = 1;
-    public static final int EDITOR_ACTION = 2;
-    public static final int EDITOR_CAMERA_KEYFRAMES = 10;
-    public static final int EDITOR_REPLAY_PLAYER = 11;
-    public static final int EDITOR_REPLAY_MODEL = 12;
-    public static final int EDITOR_REPLAY_POSE = 13;
-    public static final int EDITOR_CAMERA_CURVE_KEYFRAMES = 14;
-    public static final int EDITOR_CAMERA_REMAPPER_KEYFRAMES = 15;
-    public static final int EDITOR_REPLAY_IK = 16;
-    public static final int EDITOR_REPLAY_PHYSICS = 17;
     private static final Field UI_CLIPS_PANEL_PANEL = CameraKeyframeSync.findField(UIClipsPanel.class, "panel");
     private static final Field UI_CLIPS_PANEL_EMBEDDED = CameraKeyframeSync.findField(UIClips.class, "embedded");
 
@@ -79,19 +68,8 @@ public final class CameraKeyframeSync {
         return n == 10 || n == 14 || n == 15;
     }
 
-    public static int legacyEditorType(int n) {
-        return CameraKeyframeSync.isReplayEditorType(n) ? 1 : (CameraKeyframeSync.isCameraKeyframeEditorType(n) ? 0 : n);
-    }
-
     public static boolean editorTypesMatch(int n, int n2) {
         return n == n2;
-    }
-
-    public static boolean legacyCursorTypesMatch(int n, int n2) {
-        if (CameraKeyframeSync.isReplayEditorType(n) || CameraKeyframeSync.isReplayEditorType(n2) || CameraKeyframeSync.isCameraKeyframeEditorType(n) || CameraKeyframeSync.isCameraKeyframeEditorType(n2)) {
-            return false;
-        }
-        return CameraKeyframeSync.editorTypesMatch(n, n2);
     }
 
     public static boolean shouldUseClipRenderer(int n, int n2) {
@@ -211,14 +189,6 @@ public final class CameraKeyframeSync {
         return -1;
     }
 
-    public static boolean shouldSkipLegacyCursorRenderer(UIFilmPanel uIFilmPanel) {
-        return CameraKeyframeSync.hasCameraKeyframeEditor(uIFilmPanel);
-    }
-
-    public static boolean shouldSkipLegacyPlayheadRenderer(UIFilmPanel uIFilmPanel) {
-        return CameraKeyframeSync.hasCameraKeyframeEditor(uIFilmPanel);
-    }
-
     public static void setCameraKeyframeHighlights(UIFilmPanel uIFilmPanel) {
         UIKeyframeDopeSheet uIKeyframeDopeSheet;
         UIKeyframes uIKeyframes;
@@ -231,20 +201,6 @@ public final class CameraKeyframeSync {
         if (iUIKeyframeGraph instanceof UIKeyframeDopeSheet && (uIKeyframeDopeSheet = (UIKeyframeDopeSheet)iUIKeyframeGraph) instanceof ITogetherDopeSheet) {
             ITogetherDopeSheet iTogetherDopeSheet = (ITogetherDopeSheet)uIKeyframeDopeSheet;
             iTogetherDopeSheet.together_setExternalHighlights(CameraKeyframeSync.buildCameraKeyframeHighlights(uIFilmPanel, uIKeyframeDopeSheet));
-        }
-    }
-
-    public static void clearCameraKeyframeHighlights(UIFilmPanel uIFilmPanel) {
-        UIKeyframes uIKeyframes;
-        UIKeyframeEditor uIKeyframeEditor = CameraKeyframeSync.getCameraKeyframeEditor(uIFilmPanel);
-        UIKeyframes uIKeyframes2 = uIKeyframes = uIKeyframeEditor == null ? null : uIKeyframeEditor.view;
-        if (uIKeyframes == null) {
-            return;
-        }
-        IUIKeyframeGraph iUIKeyframeGraph = uIKeyframes.getGraph();
-        if (iUIKeyframeGraph instanceof ITogetherDopeSheet) {
-            ITogetherDopeSheet iTogetherDopeSheet = (ITogetherDopeSheet)iUIKeyframeGraph;
-            iTogetherDopeSheet.together_setExternalHighlights(null);
         }
     }
 
@@ -467,4 +423,3 @@ public final class CameraKeyframeSync {
         return class_7462 != null && uUID.equals(class_7462.getUuid());
     }
 }
-

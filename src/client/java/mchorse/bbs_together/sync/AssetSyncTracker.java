@@ -145,33 +145,8 @@ public final class AssetSyncTracker {
         return phase;
     }
 
-    /** When the run finished (for fade-out), or 0 if not finished. */
-    public static long getFinishedAt() {
-        return finishedAt;
-    }
-
     public static AssetState get(String key) {
         return key == null ? null : assets.get(key);
-    }
-
-    /**
-     * Resolve a document-list row (an id like "foo" or "sub/foo") to the tracker entry for the
-     * actual asset file. The list shows document ids without extension, while the manifest keys are
-     * real relative paths ("models/foo.json", "particles/foo.json", ...), so probe exact match first
-     * and fall back to prefix matching.
-     */
-    public static AssetState findByDocumentKey(String... prefixes) {
-        for (String p : prefixes) {
-            AssetState s = assets.get(p);
-            if (s != null) return s;
-        }
-        for (Map.Entry<String, AssetState> e : assets.entrySet()) {
-            String k = e.getKey();
-            for (String p : prefixes) {
-                if (k.startsWith(p + "/") || k.startsWith(p + ".")) return e.getValue();
-            }
-        }
-        return null;
     }
 
     /**

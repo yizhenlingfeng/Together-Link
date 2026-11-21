@@ -32,13 +32,6 @@ public final class BbsOpClientState
 
     private BbsOpClientState() {}
 
-    /** Legacy single-value setter (kept for compatibility); clears any whitelist. */
-    public static void setLevel(int newLevel)
-    {
-        level = newLevel;
-        whitelist = null;
-    }
-
     /** Applies a full sync from the server: level plus (optionally) the domain whitelist. */
     public static void sync(int newLevel, List<String> whitelistIds)
     {

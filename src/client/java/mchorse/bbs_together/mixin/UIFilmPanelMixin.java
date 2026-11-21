@@ -472,7 +472,7 @@ public class UIFilmPanelMixin {
 
     @Unique
     private void renderRemoteCursors(UIFilmPanel self, UIContext context) {
-        if (CameraKeyframeSync.shouldSkipLegacyCursorRenderer(self)) {
+        if (!CameraKeyframeSync.hasCameraKeyframeEditor(self)) {
             return;
         }
         if (TogetherClientNetwork.playerCursors.isEmpty()) {
@@ -494,7 +494,11 @@ public class UIFilmPanelMixin {
             Object xyObj;
             UUID uuid = entry.getKey();
             TogetherClientNetwork.CursorPosition pos = entry.getValue();
-            if (!CameraKeyframeSync.legacyCursorTypesMatch(pos.editorType, localEditorType)) continue;
+            if (pos.editorType != localEditorType
+                    && !CameraKeyframeSync.isReplayEditorType(pos.editorType)
+                    && !CameraKeyframeSync.isReplayEditorType(localEditorType)
+                    && !CameraKeyframeSync.isCameraKeyframeEditorType(pos.editorType)
+                    && !CameraKeyframeSync.isCameraKeyframeEditorType(localEditorType)) continue;
             Integer col = TogetherClientNetwork.playerColors.get(uuid);
             int color = (col != null ? col : 0xFFFFFF) | 0xFF000000;
             if (pos.currentTick < 0.0f && pos.currentRow < 0.0f) continue;
@@ -562,7 +566,7 @@ public class UIFilmPanelMixin {
 
     @Unique
     private void renderRemotePlayheadLines(UIFilmPanel self, UIContext context) {
-        if (CameraKeyframeSync.shouldSkipLegacyPlayheadRenderer(self)) {
+        if (!CameraKeyframeSync.hasCameraKeyframeEditor(self)) {
             return;
         }
         if (TogetherClientNetwork.playerCursors.isEmpty()) {

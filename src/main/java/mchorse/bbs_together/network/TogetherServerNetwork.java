@@ -114,7 +114,6 @@ public class TogetherServerNetwork {
     public static final Identifier CLIENT_REPLAY_STRUCTURE = Identifier.of("bbs_together", "c_replay_structure_fix1615");
     public static final Identifier CLIENT_REPLAY_SELECTIONS = Identifier.of("bbs_together", "c_replay_selections");
     public static final Identifier CLIENT_REPLAY_FORM_LOCKS = Identifier.of("bbs_together", "c_replay_form_locks");
-    public static final Identifier CLIENT_REPLAY_SWAP = Identifier.of("bbs_together", "c_replay_swap");
     public static final Identifier CLIENT_TOGGLE_RECORDING = Identifier.of("bbs_together", "c_toggle_recording");
     public static final Identifier CLIENT_ASSET_MANIFEST = Identifier.of("bbs_together", "c_asset_manifest");
     public static final Identifier CLIENT_ASSET_HINT = Identifier.of("bbs_together", "c_asset_hint");
@@ -144,7 +143,6 @@ public class TogetherServerNetwork {
     public static final Identifier SERVER_FILM_SELECTION = Identifier.of("bbs_together", "s_film_selection");
     public static final Identifier SERVER_REPLAY_SELECTION = Identifier.of("bbs_together", "s_replay_selection");
     public static final Identifier SERVER_REPLAY_FORM_LOCK = Identifier.of("bbs_together", "s_replay_form_lock");
-    public static final Identifier SERVER_REPLAY_SWAP = Identifier.of("bbs_together", "s_replay_swap");
     public static final Identifier SERVER_ASSET_REQUEST = Identifier.of("bbs_together", "s_asset_request");
     public static final Identifier SERVER_ASSET_UPLOAD = Identifier.of("bbs_together", "s_asset_upload");
     public static final Identifier SERVER_HELLO = Identifier.of("bbs_together", "s_hello");
@@ -330,8 +328,6 @@ public class TogetherServerNetwork {
     private static final ConcurrentHashMap<UUID, Long> manifestQueryAt = new ConcurrentHashMap();
     private static final ConcurrentHashMap<UUID, Long> behaviorReportAt = new ConcurrentHashMap();
     private static final int ASSET_QUEUE_MAX = 4096;
-    public static final int COMMIT_REJECTED_NO_CHANGE = 0;
-    public static final int COMMIT_REJECTED_NO_FILM = 1;
     private static final Map<UUID, Map<String, PendingUpload>> pendingUploadAggregates = new ConcurrentHashMap<UUID, Map<String, PendingUpload>>();
     private static final long UPLOAD_AGGREGATE_WINDOW_MS = 3000L;
 
@@ -525,7 +521,6 @@ public class TogetherServerNetwork {
         TogetherServerNetworking.register((Identifier)SERVER_FILM_SELECTION, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleFilmSelection(server, player, buf));
         TogetherServerNetworking.register((Identifier)SERVER_REPLAY_SELECTION, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleReplaySelection(server, player, buf));
         TogetherServerNetworking.register((Identifier)SERVER_REPLAY_FORM_LOCK, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleReplayFormLock(server, player, buf));
-        TogetherServerNetworking.register((Identifier)SERVER_REPLAY_SWAP, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleReplaySwap(server, player, buf));
         TogetherServerNetworking.register((Identifier)SERVER_ASSET_REQUEST, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleAssetRequest(server, player, buf));
         TogetherServerNetworking.register((Identifier)SERVER_ASSET_UPLOAD, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleAssetUpload(server, player, buf));
         TogetherServerNetworking.register((Identifier)SERVER_HELLO, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleHello(server, player, buf));
@@ -1030,22 +1025,6 @@ public class TogetherServerNetwork {
             TogetherServerNetwork.sendChunked((ServerPlayerEntity)p, CLIENT_REPLAY_FORM_LOCKS, outBuf);
             outBuf.release();
         }
-    }
-
-    private static void handleReplaySwap(MinecraftServer server, ServerPlayerEntity player, PacketByteBuf buf) {
-        String filmId = buf.readString();
-        int from = buf.readInt();
-        int to = buf.readInt();
-        server.execute(() -> {
-            for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
-                if (p == player || !TogetherServerNetwork.sameBranch(filmId, player, p)) continue;
-                PacketByteBuf outBuf = PacketByteBufs.create();
-                outBuf.writeString(filmId);
-                outBuf.writeInt(from);
-                outBuf.writeInt(to);
-                TogetherServerNetworking.send((ServerPlayerEntity)p, (Identifier)CLIENT_REPLAY_SWAP, (PacketByteBuf)outBuf);
-            }
-        });
     }
 
     public static void sendAssetManifest(MinecraftServer server, ServerPlayerEntity player) {

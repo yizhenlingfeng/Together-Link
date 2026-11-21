@@ -720,9 +720,6 @@ public final class FilmCommitStore
 
     /* How far to go back, and what to do with the commits that are left behind */
 
-    /** Put the film back to the parent of a commit, and keep that commit in the history. */
-    public static final int ROLLBACK_KEEP = 0;
-
     /** Put the film back to the parent of a commit, and remove that commit from the history. */
     public static final int ROLLBACK_DELETE = 1;
 

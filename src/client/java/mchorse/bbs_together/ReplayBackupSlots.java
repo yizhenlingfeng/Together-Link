@@ -1,18 +1,14 @@
 package mchorse.bbs_together;
 
 import java.io.File;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import mchorse.bbs_mod.data.types.MapType;
 import mchorse.bbs_mod.film.Film;
 import mchorse.bbs_mod.film.replays.Replay;
-import mchorse.bbs_mod.settings.values.base.BaseValue;
 import mchorse.bbs_mod.ui.film.UIFilmPanel;
-import mchorse.bbs_mod.ui.film.replays.UIReplayList;
 import mchorse.bbs_mod.utils.manager.storage.CompressedDataStorage;
-import mchorse.bbs_together.RemoteSyncApplyDepth;
 import mchorse.bbs_together.network.TogetherClientNetwork;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ServerInfo;
@@ -43,19 +39,6 @@ public final class ReplayBackupSlots {
         catch (Exception exception) {
             LOGGER.warn("exception", exception);
         }
-    }
-
-    public static void broadcastReplayStructureChanged(UIReplayList uIReplayList) {
-        if (uIReplayList == null || uIReplayList.panel == null || uIReplayList.panel.getData() == null || !TogetherClientNetwork.isConnected() || RemoteSyncApplyDepth.isApplyingRemoteSync()) {
-            return;
-        }
-        Film film = (Film)uIReplayList.panel.getData();
-        String string = film.getId();
-        if (string == null || string.isEmpty()) {
-            return;
-        }
-        TogetherClientNetwork.sendSyncDataWithPath(string, Arrays.asList("replays"), (BaseValue)film.replays);
-        ReplayBackupSlots.sendCurrentReplaySelection(uIReplayList.panel, film);
     }
 
     public static void reannounceReplaySelectionAfterFullSync(UIFilmPanel uIFilmPanel) {
@@ -132,4 +115,3 @@ public final class ReplayBackupSlots {
         return string2.isEmpty() ? "unnamed" : string2;
     }
 }
-

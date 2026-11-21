@@ -167,9 +167,6 @@ public class TogetherClientNetwork {
     public static volatile long assetUploadFinishedAt = 0L;
     public static volatile String lastLocalFilmId = "";
     public static volatile int lastLocalReplayIdx = -1;
-    public static volatile String pendingSwapFilmId = null;
-    public static volatile int pendingSwapFrom = -1;
-    public static volatile int pendingSwapTo = -1;
     /** Model IDs whose folder contained at least one file too large to download; shown red in the picker. */
     public static final ConcurrentHashMap.KeySetView<String, Boolean> tooLargeModels = ConcurrentHashMap.newKeySet();
     /** Model IDs that exist locally but are NOT present in the server's asset manifest (never uploaded). */
@@ -548,28 +545,6 @@ public class TogetherClientNetwork {
         TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_FILM_SELECTIONS, (client, handler, buf, resp) -> TogetherClientNetwork.registerChunked(buf, b -> TogetherClientNetwork.handleFilmSelectionsPacket(client, b)));
         TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_REPLAY_SELECTIONS, (client, handler, buf, resp) -> TogetherClientNetwork.registerChunked(buf, b -> TogetherClientNetwork.handleReplaySelectionsPacket(client, b)));
         TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_REPLAY_FORM_LOCKS, (client, handler, buf, resp) -> TogetherClientNetwork.registerChunked(buf, b -> TogetherClientNetwork.handleReplayFormLocksPacket(client, b)));
-        TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_REPLAY_SWAP, (client, handler, buf, resp) -> TogetherClientNetwork.handleReplaySwapPacket(client, buf));
-        TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_TOGGLE_RECORDING, (client, handler, buf, resp) -> TogetherClientNetwork.handleToggleRecordingPacket(client, buf));
-        TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_ASSET_MANIFEST, (client, handler, buf, resp) -> TogetherClientNetwork.handleAssetManifestPacket(client, buf));
-        TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_ASSETS_CHANGED, (client, handler, buf, resp) -> TogetherClientNetwork.handleAssetsChangedPacket(client, buf));
-        TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_ASSET_FILE, (client, handler, buf, resp) -> TogetherClientNetwork.handleAssetFilePacket(client, buf));
-        TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_ASSET_UPLOAD_ACK, (client, handler, buf, resp) -> TogetherClientNetwork.crusher.receive(buf, (bytes, packetByteBuf) -> TogetherClientNetwork.handleAssetUploadAck(packetByteBuf)));
-        TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_ASSET_INVENTORY_ACK, (client, handler, buf, resp) -> TogetherClientNetwork.crusher.receive(buf, (bytes, packetByteBuf) -> TogetherClientNetwork.handleInventoryAck(packetByteBuf)));
-        TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_ASSET_REJECTED, (client, handler, buf, resp) -> TogetherClientNetwork.crusher.receive(buf, (bytes, packetByteBuf) -> TogetherClientNetwork.handleAssetRejected(packetByteBuf)));
-        TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_ASSET_HINT, (client, handler, buf, resp) -> TogetherClientNetwork.handleAssetHintPacket(client, buf));
-        TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_FILM_SCREENS, (client, handler, buf, resp) -> TogetherClientNetwork.registerChunked(buf, b -> TogetherClientNetwork.handleFilmScreensPacket(client, b)));
-        TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_FILM_BRANCH_STATE, (client, handler, buf, resp) -> TogetherClientNetwork.handleFilmBranchStatePacket(client, buf));
-        TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_FILM_BRANCH, (client, handler, buf, resp) ->
-        {
-            String filmId = buf.readString();
-            String branch = buf.readString(FilmCommit.MAX_BRANCH * 2);
-
-            client.execute(() ->
-            {
-                TogetherClientNetwork.setFilmBranch(filmId, branch);
-                TogetherClientNetwork.updateCachedFilmBranch(filmId, branch);
-            });
-        });
         TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_FILM_SAVED_SYNC, (client, handler, buf, resp) -> TogetherClientNetwork.handleFilmSavedSyncPacket(client, buf));
         TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_FILM_DATA_SYNC, (client, handler, buf, resp) -> TogetherClientNetwork.crusher.receive(buf, (bytes, packetByteBuf) -> TogetherClientNetwork.handleFilmDataSyncPacket(client, (byte[])bytes, packetByteBuf)));
         TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_UNDO_REJECTED, (client, handler, buf, resp) -> TogetherClientNetwork.crusher.receive(buf, (bytes, packetByteBuf) -> TogetherClientNetwork.handleUndoRejectedPacket(client, (byte[])bytes)));
@@ -827,9 +802,6 @@ public class TogetherClientNetwork {
         tooLargeModels.clear();
         localOnlyModels.clear();
         mchorse.bbs_together.sync.OversizedAssets.clear();
-        pendingSwapFilmId = null;
-        pendingSwapFrom = -1;
-        pendingSwapTo = -1;
         isOperator = false;
         isManager = false;
         behaviorEntries.clear();
@@ -1290,17 +1262,6 @@ public class TogetherClientNetwork {
             } else {
                 replayFormLocks.put(filmId, locks);
             }
-        });
-    }
-
-    private static void handleReplaySwapPacket(MinecraftClient client, PacketByteBuf buf) {
-        String filmId = buf.readString();
-        int from = buf.readInt();
-        int to = buf.readInt();
-        client.execute(() -> {
-            pendingSwapFilmId = filmId;
-            pendingSwapFrom = from;
-            pendingSwapTo = to;
         });
     }
 
@@ -2366,17 +2327,6 @@ public class TogetherClientNetwork {
         TogetherClientNetworking.send((Identifier)TogetherServerNetwork.SERVER_REPLAY_FORM_LOCK, (PacketByteBuf)buf);
     }
 
-    public static void sendReplaySwap(String filmId, int from, int to) {
-        if (!isBBSTogetherOnServer) {
-            return;
-        }
-        PacketByteBuf buf = PacketByteBufs.create();
-        buf.writeString(filmId);
-        buf.writeInt(from);
-        buf.writeInt(to);
-        TogetherClientNetworking.send((Identifier)TogetherServerNetwork.SERVER_REPLAY_SWAP, (PacketByteBuf)buf);
-    }
-
     /** The one asset size ceiling shared by both directions: a file above it is neither
      * downloaded nor uploaded. The server still advertises such files (so the client can show
      * them as "too large" instead of hiding them), but no bytes ever travel for them. 0 means
@@ -3224,22 +3174,6 @@ public class TogetherClientNetwork {
         layout.getBytes(layout.readerIndex(), payload);
         layout.release();
         sendCrusher((PlayerEntity)MinecraftClient.getInstance().player, TogetherServerNetwork.SERVER_UNDO_SYNC, payload, null);
-    }
-
-    public static boolean isReplayFormLocked(String filmId, int replayIndex) {
-        if (!isBBSTogetherOnServer) {
-            return false;
-        }
-        Map<Integer, UUID> locks = replayFormLocks.get(filmId);
-        if (locks == null) {
-            return false;
-        }
-        UUID owner = locks.get(replayIndex);
-        if (owner == null) {
-            return false;
-        }
-        MinecraftClient mc = MinecraftClient.getInstance();
-        return mc.player != null && !owner.equals(mc.player.getUuid());
     }
 
     private static void handleFilmBranchStatePacket(MinecraftClient client, PacketByteBuf buf) {

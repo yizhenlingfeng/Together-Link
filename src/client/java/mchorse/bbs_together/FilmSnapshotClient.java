@@ -92,21 +92,6 @@ public final class FilmSnapshotClient {
         }
     }
 
-    public static void sendFilmStructureSnapshot(String string, Film film) {
-        if (!TogetherClientNetwork.isConnected() || MinecraftClient.getInstance().player == null || string == null || string.isEmpty() || film == null) {
-            return;
-        }
-        try {
-            FilmSnapshotClient.getClientPacketCrusher().send((PlayerEntity)MinecraftClient.getInstance().player, FilmChannels.SERVER_FILM_STRUCTURE_SNAPSHOT, film.toData(), class_25402 -> {
-                class_25402.writeString(string);
-                class_25402.writeString(TogetherClientNetwork.filmBranch(string));
-            });
-        }
-        catch (ReflectiveOperationException reflectiveOperationException) {
-            LOGGER.warn("reflectiveOperationException", reflectiveOperationException);
-        }
-    }
-
     public static void sendRecordingBaselineSnapshot(String string, Film film) {
         if (!TogetherClientNetwork.isConnected() || MinecraftClient.getInstance().player == null || string == null || string.isEmpty() || film == null) {
             return;
@@ -120,15 +105,6 @@ public final class FilmSnapshotClient {
         catch (ReflectiveOperationException reflectiveOperationException) {
             LOGGER.warn("reflectiveOperationException", reflectiveOperationException);
         }
-    }
-
-    public static void sendCachedFilmLeaveSnapshot() {
-        UIFilmPanel uIFilmPanel = FilmSnapshotClient.getOpenFilmPanel();
-        if (uIFilmPanel == null || uIFilmPanel.getData() == null) {
-            return;
-        }
-        Film film = (Film)uIFilmPanel.getData();
-        FilmSnapshotClient.sendFilmLeaveSnapshot(film.getId(), film);
     }
 
     public static void sendCachedFilmSmallExit() {
@@ -299,4 +275,3 @@ public final class FilmSnapshotClient {
         smallReenterAppearSkipFilmId = "";
     }
 }
-
