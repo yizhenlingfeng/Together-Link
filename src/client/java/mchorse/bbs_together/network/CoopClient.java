@@ -24,6 +24,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Client side of the cooperative recording feature: pinned invite popup state,
@@ -36,6 +38,7 @@ import java.util.UUID;
  */
 @Environment(EnvType.CLIENT)
 public final class CoopClient {
+    private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/CoopClient");
     /** A pending invite shown in the pinned top-right popup. */
     public static class Invite {
         public final long id;
@@ -724,7 +727,7 @@ public final class CoopClient {
             Film film = resolveSessionFilm(filmId);
 
             if (film == null || replayIndex < 0 || replayIndex >= film.replays.getList().size()) {
-                System.out.println("[BBSTogether] Coop begin failed for film " + filmId + ", replay " + replayIndex
+                LOGGER.warn("[BBSTogether] Coop begin failed for film " + filmId + ", replay " + replayIndex
                     + (film == null ? ": no film" : ": " + film.replays.getList().size() + " replay(s)"));
                 sendMessage("bbs_together.coop.notify.begin_failed");
                 return;

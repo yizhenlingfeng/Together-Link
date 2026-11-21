@@ -139,7 +139,7 @@ public class UICoopInvitePanel extends UIOverlayPanel
             List<OnlinePlayer> players = new ArrayList<>();
 
             /* Use the actual online player list, not the behavior-log cache: a player who just
-             * joined has no behavior record yet, so the old source silently omitted their row
+             * joined has no behavior record yet, and a behavior-only source silently omits their row
              * (and therefore their avatar) from the picker. */
             if (mc.getNetworkHandler() != null)
             {

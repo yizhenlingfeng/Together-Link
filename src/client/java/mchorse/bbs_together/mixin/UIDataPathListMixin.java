@@ -84,8 +84,8 @@ public class UIDataPathListMixin implements IFilmListMarker {
             if (playerColor != null) {
                 context.batcher.box((float)(iconX - 1), (float)(iconY - 1), (float)(iconX + iconSize + 1), (float)(iconY + iconSize + 1), playerColor | 0xFF000000);
             }
-            /* Shared face renderer: same two layers as before, but it copes with a player whose
-             * skin is unavailable — a null identifier used to crash the client here. */
+            /* Shared face renderer: draws the same two layers for every call site and copes with a
+             * player whose skin is unavailable (a null identifier must not crash the client). */
             UIPlayerFaceRenderer.draw(context.batcher, TogetherClientNetwork.playerName(uuid), uuid, iconX, iconY, iconSize);
             offsetX += iconSize + spacing;
         }

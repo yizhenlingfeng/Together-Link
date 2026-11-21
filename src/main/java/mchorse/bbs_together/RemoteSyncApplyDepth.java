@@ -1,8 +1,11 @@
 package mchorse.bbs_together;
 
 import java.util.concurrent.atomic.AtomicInteger;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public final class RemoteSyncApplyDepth {
+    private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/RemoteSyncApplyDepth");
     private static final AtomicInteger REMOTE_SYNC_APPLY_DEPTH = new AtomicInteger();
 
     /**
@@ -29,7 +32,7 @@ public final class RemoteSyncApplyDepth {
                 hook.run();
             }
             catch (Throwable t) {
-                t.printStackTrace();
+                LOGGER.warn("t", t);
             }
         }
         REMOTE_SYNC_APPLY_DEPTH.incrementAndGet();

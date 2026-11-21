@@ -311,8 +311,9 @@ public class UIReplayListMixin {
             if (n14 != null) {
                 uIContext.batcher.box((float)(n12 - 1), (float)(n13 - 1), (float)(n12 + n7 + 1), (float)(n13 + n7 + 1), n14 | 0xFF000000);
             }
-            /* Shared face renderer: it copes with a player whose skin is unavailable — resolving
-             * a null skin identifier through the texture manager used to crash the client. */
+            /* Shared face renderer: it copes with a player whose skin is unavailable, because
+             * resolving a null skin identifier through the texture manager must not crash
+             * the client. */
             UIPlayerFaceRenderer.draw(uIContext.batcher, TogetherClientNetwork.playerName(uUID3), uUID3, n12, n13, n7);
             n11 += n7 + n8;
         }

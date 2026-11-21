@@ -22,6 +22,8 @@ import net.fabricmc.api.Environment;
 
 import java.util.List;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The cooperative recording room: film and phase in the header, the replay column on the left
@@ -35,6 +37,7 @@ import java.util.UUID;
 @Environment(EnvType.CLIENT)
 public class UICoopRoomPanel extends UIOverlayPanel
 {
+    private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/UICoopRoomPanel");
     /* Everything inside the panel is laid out in BBS UI units, so the whole room grows with the
      * UI scale instead of the fonts alone getting bigger. */
     private static final int MARGIN = 6;
@@ -621,7 +624,7 @@ public class UICoopRoomPanel extends UIOverlayPanel
                  * the scroll view's unclip and leave the scissor on. */
                 this.previewFailed = true;
 
-                System.out.println("[BBSTogether] Replay " + (this.index + 1) + " preview failed: " + throwable);
+                LOGGER.warn("[BBSTogether] Replay " + (this.index + 1) + " preview failed: " + throwable);
             }
             finally
             {

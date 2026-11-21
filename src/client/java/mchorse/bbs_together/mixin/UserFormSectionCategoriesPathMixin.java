@@ -10,6 +10,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.io.File;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Puts the user form categories where the asset sync can see them.
@@ -23,6 +25,7 @@ import java.io.File;
 @Mixin(value = UserFormSection.class, remap = false)
 public abstract class UserFormSectionCategoriesPathMixin
 {
+    private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/mixin/UserFormSectionCategoriesPathMixin");
     @Inject(method = "getUserCategoriesFile", at = @At("HEAD"), cancellable = true)
     private static void together$putCategoriesInAssets(int index, CallbackInfoReturnable<File> info)
     {
@@ -41,7 +44,7 @@ public abstract class UserFormSectionCategoriesPathMixin
         {
             /* A broken shared folder must never take the palette down with it: falling through
              * here leaves BBS reading its own config/bbs/settings/forms, which still works. */
-            System.out.println("[BBS Assets] Could not use the shared form category folder: " + e);
+            LOGGER.warn("[BBS Assets] Could not use the shared form category folder: " + e);
         }
     }
 }

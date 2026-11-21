@@ -27,9 +27,12 @@ import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public class BBSTogetherMod
 implements ModInitializer {
+    private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/BBSTogetherMod");
     public static final String MOD_ID = "bbs_together";
 
     public void onInitialize() {
@@ -147,7 +150,7 @@ implements ModInitializer {
         }
         else
         {
-            System.out.println("[BBSTogether] Skipped oversized model block sync at " + pos
+            LOGGER.warn("[BBSTogether] Skipped oversized model block sync at " + pos
                 + " (" + nbtSize + " bytes)");
         }
     }

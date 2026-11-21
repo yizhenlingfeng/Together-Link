@@ -31,6 +31,8 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 import mchorse.bbs_together.network.TogetherServerNetwork;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Server-side per-player BBS edit permission.
@@ -59,6 +61,7 @@ import mchorse.bbs_together.network.TogetherServerNetwork;
  */
 public final class BbsOpManager
 {
+    private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/BbsOpManager");
     /** Level 0: read-only (browse + download, no upload/edit). */
     public static final int LEVEL_READ_ONLY = 0;
     /** Level 1: editor — full editing by default, restricted by the domain whitelist when set. */
@@ -125,7 +128,7 @@ public final class BbsOpManager
         dirty = true;
         save();
 
-        System.out.println("[BBSTogether] " + PlayerCompat.name(player.getGameProfile()) + " joined as the world host and defaulted to BBS level 2");
+        LOGGER.warn("[BBSTogether] " + PlayerCompat.name(player.getGameProfile()) + " joined as the world host and defaulted to BBS level 2");
 
         return true;
     }
@@ -416,7 +419,7 @@ public final class BbsOpManager
         }
         catch (Exception e)
         {
-            System.err.println("[BBSTogether] Failed to load bbsop.json: " + e);
+            LOGGER.warn("[BBSTogether] Failed to load bbsop.json: " + e);
         }
     }
 
@@ -488,7 +491,7 @@ public final class BbsOpManager
         }
         catch (Exception e)
         {
-            System.err.println("[BBSTogether] Failed to save bbsop.json: " + e);
+            LOGGER.warn("[BBSTogether] Failed to save bbsop.json: " + e);
         }
     }
 }

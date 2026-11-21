@@ -31,7 +31,7 @@ import org.lwjgl.opengl.GL11;
 /**
  * 1.21.11 world-space lock badge.
  *
- * <p>The old renderer was an immediate-mode billboard called from the model block
+ * <p>It has to be queued geometry, not an immediate-mode billboard called from the model block
  * entity renderer. 1.21.11 entity renderers only enqueue render commands, so this
  * renderer runs from {@code WorldRenderEvents.AFTER_ENTITIES}, where the entity queue
  * has flushed and the camera matrix is live. The icon atlas is a raw-GL BBS texture;
@@ -122,7 +122,7 @@ public final class ModelBlockLockRenderer
             }
 
             /* Pull the badge toward the camera so the depth test does not hide it inside
-             * the block. The old immediate renderer disabled depth entirely. */
+             * the block. Immediate-mode drawing here would have to disable depth entirely. */
             Vec3d offset = cameraPos.subtract(center).normalize().multiply(0.55D);
             Vec3d position = center.add(offset).subtract(cameraPos);
 

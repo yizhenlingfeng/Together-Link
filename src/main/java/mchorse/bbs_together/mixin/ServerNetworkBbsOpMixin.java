@@ -36,6 +36,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * All ServerNetwork injections in one class: the level-0 hard stop, the model-block
@@ -57,6 +59,7 @@ import java.util.List;
 @Mixin(value = ServerNetwork.class, remap = false)
 public class ServerNetworkBbsOpMixin
 {
+    private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/mixin/ServerNetworkBbsOpMixin");
     /** BBS 2.6's manager-data LOAD calls {@code toData()} without a null check. */
     private static final boolean BBS_26 = FabricLoader.getInstance().getModContainer("bbs")
         .map((container) -> container.getMetadata().getVersion().getFriendlyString().startsWith("2.6"))
@@ -348,7 +351,7 @@ public class ServerNetworkBbsOpMixin
             }
             catch (Exception e)
             {
-                e.printStackTrace();
+                LOGGER.warn("e", e);
             }
             finally
             {
@@ -405,7 +408,7 @@ public class ServerNetworkBbsOpMixin
             }
             catch (Exception e)
             {
-                e.printStackTrace();
+                LOGGER.warn("e", e);
             }
         });
     }

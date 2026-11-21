@@ -38,7 +38,7 @@ public class FilmStorageLockMixin
         synchronized (FilmFileLock.LOCK)
         {
             /* An external scanner (or a handle that is still closing) can briefly refuse the
-             * write on Windows. The old file was opened with truncation, so a failed attempt
+             * write on Windows. Opening with truncation meant a failed attempt
              * may leave it partial — retrying rewrites it completely. */
             IOException last = null;
 

@@ -21,7 +21,7 @@ import java.util.List;
  * Tab behaviour for the collaboration UI:
  *
  * <ul>
- *     <li>the commit page is pinned as the first tab, where its top-bar icon used to be;</li>
+ *     <li>the commit page is pinned as the first tab (it has no top-bar icon of its own);</li>
  *     <li>a film can only be open once — picking a film that already has a tab switches to
  *     that tab instead of opening a duplicate.</li>
  * </ul>

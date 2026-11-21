@@ -573,9 +573,9 @@ public class UICommitGraph extends UIElement
      *
      * This has to run unconditionally on every render: the first frame can arrive before the
      * dock hands the element its final size, and a commit index that arrives a frame later
-     * grows the node list without resizing the area. Both used to leave the scroll view with a
-     * zero body and a stale content height, which pinned every row to the top and made the
-     * graph impossible to scroll until the user dragged a splitter. It is cheap (two compares
+     * grows the node list without resizing the area. Either case leaves the scroll view with a
+     * zero body and a stale content height, which pins every row to the top and makes the
+     * graph impossible to scroll until the user drags a splitter. It is cheap (two compares
      * and a multiply), so recomputing rather than caching is the safe choice. The scroll is
      * only re-clamped when the body or the content height really changed, so it cannot undo a
      * scroll position the user set.

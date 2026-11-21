@@ -19,6 +19,8 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Per-branch working copies of one film, plus the branch each player is currently on.
@@ -39,6 +41,7 @@ import java.util.UUID;
  */
 public final class FilmBranchStore
 {
+    private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/FilmBranchStore");
     private static final String WORKSPACES = "w";
     private static final String PLAYERS = "players.bin";
     private static final String EXTENSION = ".bin";
@@ -296,7 +299,7 @@ public final class FilmBranchStore
             }
             catch (Exception e)
             {
-                System.err.println("[BBSTogether] Failed to read initial branch data " + filmId + " / " + branch + ": " + e);
+                LOGGER.warn("[BBSTogether] Failed to read initial branch data " + filmId + " / " + branch + ": " + e);
             }
         }
 
@@ -327,7 +330,7 @@ public final class FilmBranchStore
         }
         catch (Exception e)
         {
-            System.err.println("[BBSTogether] Failed to apply branch data " + filmId + " / " + actual + ": " + e);
+            LOGGER.warn("[BBSTogether] Failed to apply branch data " + filmId + " / " + actual + ": " + e);
 
             return;
         }
@@ -460,7 +463,7 @@ public final class FilmBranchStore
         }
         catch (Exception e)
         {
-            System.err.println("[BBSTogether] Failed to save branch working copy " + filmId + " / " + actual + ": " + e);
+            LOGGER.warn("[BBSTogether] Failed to save branch working copy " + filmId + " / " + actual + ": " + e);
 
             return false;
         }
@@ -505,7 +508,7 @@ public final class FilmBranchStore
 
             if (written != before && took >= 250L)
             {
-                System.out.println("[BBSTogether] Slow film save " + filmId + ": " + took + " ms");
+                LOGGER.warn("[BBSTogether] Slow film save " + filmId + ": " + took + " ms");
             }
         }
 
@@ -643,7 +646,7 @@ public final class FilmBranchStore
         }
         catch (Exception e)
         {
-            System.err.println("[BBSTogether] Failed to read branch working copy " + filmId + " / " + branch + ": " + e);
+            LOGGER.warn("[BBSTogether] Failed to read branch working copy " + filmId + " / " + branch + ": " + e);
 
             return null;
         }

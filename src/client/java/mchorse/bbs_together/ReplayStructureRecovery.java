@@ -38,8 +38,11 @@ import net.minecraft.util.Identifier;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.MinecraftServer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public final class ReplayStructureRecovery {
+    private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/ReplayStructureRecovery");
     private static final Identifier SERVER_REPLAY_STRUCTURE = Identifier.of("bbs_together", "s_replay_structure_fix1615");
     private static final Identifier CLIENT_REPLAY_STRUCTURE = Identifier.of("bbs_together", "c_replay_structure_fix1615");
     /* Use Together's compressed crushers so 1.21.11 payload channels go through
@@ -135,7 +138,7 @@ public final class ReplayStructureRecovery {
             return;
         }
         if (!ReplayStructureRecovery.isUsableStructure(metadata, baseType)) {
-            System.out.println("[BBSTogether] Dropped replay structure film=" + metadata.filmId + " player=" + class_32222.getUuid() + " old=" + metadata.oldSize + " new=" + metadata.newSize + " payload=" + (baseType.isList() ? baseType.asList().size() : "not-a-list"));
+            LOGGER.warn("[BBSTogether] Dropped replay structure film=" + metadata.filmId + " player=" + class_32222.getUuid() + " old=" + metadata.oldSize + " new=" + metadata.newSize + " payload=" + (baseType.isList() ? baseType.asList().size() : "not-a-list"));
             return;
         }
         Film film = (Film)BBSMod.getFilms().load(metadata.filmId);
@@ -151,11 +154,11 @@ public final class ReplayStructureRecovery {
             }
         }
         catch (Throwable throwable) {
-            System.out.println("[BBSTogether] Failed to apply replay structure film=" + metadata.filmId + " old=" + metadata.oldSize + " new=" + metadata.newSize + " server=" + n + ": " + throwable);
-            throwable.printStackTrace();
+            LOGGER.warn("[BBSTogether] Failed to apply replay structure film=" + metadata.filmId + " old=" + metadata.oldSize + " new=" + metadata.newSize + " server=" + n + ": " + throwable);
+            LOGGER.warn("throwable", throwable);
             return;
         }
-        System.out.println("[BBSTogether] Applied replay structure film=" + metadata.filmId + " old=" + metadata.oldSize + " new=" + metadata.newSize + " server=" + n);
+        LOGGER.warn("[BBSTogether] Applied replay structure film=" + metadata.filmId + " old=" + metadata.oldSize + " new=" + metadata.newSize + " server=" + n);
         BBSMod.getFilms().save(metadata.filmId, film.toData().asMap());
         ReplayStructureRecovery.remapServerSelections(class_32222.getUuid(), metadata, n);
         for (ServerPlayerEntity class_32223 : minecraftServer.getPlayerManager().getPlayerList()) {
@@ -174,7 +177,7 @@ public final class ReplayStructureRecovery {
             return;
         }
         if (!ReplayStructureRecovery.isUsableStructure(metadata, baseType)) {
-            System.out.println("[BBSTogether] Dropped remote replay structure film=" + metadata.filmId + " old=" + metadata.oldSize + " new=" + metadata.newSize + " payload=" + (baseType.isList() ? baseType.asList().size() : "not-a-list"));
+            LOGGER.warn("[BBSTogether] Dropped remote replay structure film=" + metadata.filmId + " old=" + metadata.oldSize + " new=" + metadata.newSize + " payload=" + (baseType.isList() ? baseType.asList().size() : "not-a-list"));
             return;
         }
         if (CLIENT_STRUCTURE_APPLY.putIfAbsent(metadata.filmId, Boolean.TRUE) != null) {
@@ -213,8 +216,8 @@ public final class ReplayStructureRecovery {
                 }
             }
             catch (Throwable throwable) {
-                System.out.println("[BBSTogether] Failed to apply remote replay structure film=" + metadata.filmId + " old=" + metadata.oldSize + " new=" + metadata.newSize + " local=" + n + ": " + throwable);
-                throwable.printStackTrace();
+                LOGGER.warn("[BBSTogether] Failed to apply remote replay structure film=" + metadata.filmId + " old=" + metadata.oldSize + " new=" + metadata.newSize + " local=" + n + ": " + throwable);
+                LOGGER.warn("throwable", throwable);
             }
             List list = film.replays.getList();
             int n3 = bl ? ReplayStructureRecovery.remapIndex(n2, metadata.oldToNew, list.size()) : ReplayStructureRecovery.clampIndex(n2, list.size());
@@ -409,8 +412,8 @@ public final class ReplayStructureRecovery {
             }
         }
         catch (Throwable throwable) {
-            System.out.println("[BBSTogether] Failed to apply replay structure film=" + metadata.filmId + " old=" + metadata.oldSize + " new=" + metadata.newSize + " stored=" + n + ": " + throwable);
-            throwable.printStackTrace();
+            LOGGER.warn("[BBSTogether] Failed to apply replay structure film=" + metadata.filmId + " old=" + metadata.oldSize + " new=" + metadata.newSize + " stored=" + n + ": " + throwable);
+            LOGGER.warn("throwable", throwable);
             return;
         }
         BBSMod.getFilms().save(metadata.filmId, film.toData().asMap());
@@ -418,7 +421,7 @@ public final class ReplayStructureRecovery {
             ContentType.FILMS.getRepository().save(metadata.filmId, film.toData().asMap());
         }
         catch (Exception exception) {
-            exception.printStackTrace();
+            LOGGER.warn("exception", exception);
         }
     }
 
@@ -464,7 +467,7 @@ public final class ReplayStructureRecovery {
             return field.get(null);
         }
         catch (ReflectiveOperationException reflectiveOperationException) {
-            reflectiveOperationException.printStackTrace();
+            LOGGER.warn("reflectiveOperationException", reflectiveOperationException);
             return object;
         }
     }

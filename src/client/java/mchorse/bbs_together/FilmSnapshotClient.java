@@ -22,8 +22,11 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.network.PacketByteBuf;
 import net.minecraft.util.Identifier;
 import net.minecraft.client.MinecraftClient;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public final class FilmSnapshotClient {
+    private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/FilmSnapshotClient");
     private static final long CLOSE_SUPPRESS_MS = 5000L;
     private static final long SMALL_REENTER_APPEAR_SKIP_MS = 1500L;
     private static volatile boolean clientReceiversRegistered;
@@ -85,7 +88,7 @@ public final class FilmSnapshotClient {
             });
         }
         catch (ReflectiveOperationException reflectiveOperationException) {
-            reflectiveOperationException.printStackTrace();
+            LOGGER.warn("reflectiveOperationException", reflectiveOperationException);
         }
     }
 
@@ -100,7 +103,7 @@ public final class FilmSnapshotClient {
             });
         }
         catch (ReflectiveOperationException reflectiveOperationException) {
-            reflectiveOperationException.printStackTrace();
+            LOGGER.warn("reflectiveOperationException", reflectiveOperationException);
         }
     }
 
@@ -115,7 +118,7 @@ public final class FilmSnapshotClient {
             });
         }
         catch (ReflectiveOperationException reflectiveOperationException) {
-            reflectiveOperationException.printStackTrace();
+            LOGGER.warn("reflectiveOperationException", reflectiveOperationException);
         }
     }
 
@@ -238,7 +241,7 @@ public final class FilmSnapshotClient {
             });
         }
         catch (ReflectiveOperationException reflectiveOperationException) {
-            reflectiveOperationException.printStackTrace();
+            LOGGER.warn("reflectiveOperationException", reflectiveOperationException);
         }
     }
 

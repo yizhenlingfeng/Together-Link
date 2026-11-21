@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * 1.21.11 moved player rendering to the render-state/collect phase. Suppress the
- * vanilla player render before it is queued, exactly like the old renderPlayer hook.
+ * vanilla player render before it is queued, exactly like the renderPlayer hook does.
  */
 @Environment(EnvType.CLIENT)
 @Mixin(value = MorphRenderer.class, remap = false)

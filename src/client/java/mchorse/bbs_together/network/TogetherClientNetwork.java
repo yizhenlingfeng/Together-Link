@@ -105,9 +105,12 @@ import net.minecraft.network.PacketByteBuf;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import net.minecraft.client.MinecraftClient;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 @Environment(value=EnvType.CLIENT)
 public class TogetherClientNetwork {
+    private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/TogetherClientNetwork");
     private static final ClientPacketCrusher crusher = new CompressedClientPacketCrusher();
     private static volatile boolean isBBSTogetherOnServer = false;
     private static volatile int serverProtocolVersion = 0;
@@ -462,7 +465,7 @@ public class TogetherClientNetwork {
             if (flips >= AUTO_FLIP_LIMIT) {
                 autoCooldown.put(relPath, now + AUTO_COOLDOWN_MS);
                 autoFlips.remove(relPath);
-                System.out.println("[BBSTogether] Auto sync of \"" + relPath + "\" paused for 5 minutes — it keeps"
+                LOGGER.warn("[BBSTogether] Auto sync of \"" + relPath + "\" paused for 5 minutes — it keeps"
                     + " flip-flopping between upload and download (something is rewriting this file without you editing it)");
                 return true;
             }
@@ -681,8 +684,8 @@ public class TogetherClientNetwork {
 
     public static void onJoin() {
         /* Do not assume the server has Together. A BBS-only/vanilla server never answers the
-         * hello, and treating it as "connected" used to force every UI into level-0 read-only
-         * mode and spammed unknown custom payloads at it. */
+         * hello; treating it as "connected" would force every UI into level-0 read-only mode
+         * and spam unknown custom payloads at it. */
         isBBSTogetherOnServer = false;
         serverProtocolVersion = 0;
         serverAssetMaxMb = -1;
@@ -722,19 +725,16 @@ public class TogetherClientNetwork {
 
     private static void handleServerLimitsPacket(MinecraftClient client, PacketByteBuf buf) {
         int assetMb = buf.isReadable(4) ? buf.readInt() : -1;
-        int coopSeconds = buf.isReadable(4) ? buf.readInt() : -1;
 
-        client.execute(() -> {
-            serverAssetMaxMb = assetMb;
-            /* coopSeconds is server-driven; keep the value available for UI/debug without
-             * changing the local setting that the server does not use. */
-        });
+        /* The trailing coop timeout is still on the wire for older servers; the client
+         * ignores it because the value is entirely server-driven. */
+        client.execute(() -> serverAssetMaxMb = assetMb);
     }
 
     /** Called once, after the server proved it speaks the Together protocol. */
     private static void onServerReady() {
-        /* Send the local player's color once on join (it used to be re-sent every client tick
-         * by a mixin that targeted the screen-tick helper instead of joinWorld). */
+        /* Send the local player's color once on join only. Nothing re-sends it per tick: the
+         * screen-tick helper is the wrong hook, joinWorld is the only place this belongs. */
         MinecraftClient joinClient = MinecraftClient.getInstance();
         if (joinClient != null) {
             joinClient.execute(() -> {
@@ -1252,7 +1252,7 @@ public class TogetherClientNetwork {
                     manifest = (MapType)data;
                 }
                 catch (Exception e) {
-                    System.out.println("[BBSTogether] Malformed asset manifest: " + e.getMessage());
+                    LOGGER.warn("[BBSTogether] Malformed asset manifest: " + e.getMessage());
                     return;
                 }
                 MinecraftClient mc = MinecraftClient.getInstance();
@@ -1453,7 +1453,7 @@ public class TogetherClientNetwork {
                         Files.walk(assetsPath, new FileVisitOption[0]).filter(x$0 -> Files.isRegularFile(x$0, new LinkOption[0])).forEach(localPath -> {
                             try {
                                 String relativePath = assetsPath.relativize((Path)localPath).toString().replace(File.separator, "/");
-                                if (TogetherClientNetwork.isLocalTransferTemp(relativePath)) {
+                                if (TogetherClientNetwork.isTransferTemp(relativePath)) {
                                     return;
                                 }
                                 /* An over-size server asset was replaced locally by a stub (see
@@ -1489,12 +1489,12 @@ public class TogetherClientNetwork {
                                 }
                             }
                             catch (Exception e) {
-                                e.printStackTrace();
+                                LOGGER.warn("e", e);
                             }
                         });
                         if (!toUpload.isEmpty()) {
                             int uploadCount = toUpload.size();
-                            System.out.println("[BBS Assets] " + (manual ? "Manual" : "Auto") + " upload: "
+                            LOGGER.warn("[BBS Assets] " + (manual ? "Manual" : "Auto") + " upload: "
                                 + uploadCount + " file(s) differ from or are missing on the server");
                             hadTasks = true;
                             client.execute(() -> {
@@ -1535,7 +1535,7 @@ public class TogetherClientNetwork {
                     MinecraftClient.getInstance().execute(() -> TogetherClientNetwork.sendAssetInventory());
                 }
                 catch (Exception e) {
-                    e.printStackTrace();
+                    LOGGER.warn("e", e);
                 }
             }, "BBSTogether-AssetManifestCheck");
             thread.setDaemon(true);
@@ -1608,7 +1608,7 @@ public class TogetherClientNetwork {
             return;
         }
         lastAutoSyncMs = now;
-        System.out.println("[BBS Assets] Auto sync triggered (" + reason + ")");
+        LOGGER.warn("[BBS Assets] Auto sync triggered (" + reason + ")");
         try {
             sendManifestVersionQuery();
         }
@@ -1735,7 +1735,7 @@ public class TogetherClientNetwork {
                         if (!sha1.isEmpty()) {
                             TogetherClientNetwork.cacheLocalSha1(dest.toPath(), sha1);
                         }
-                        System.out.println("[BBS Assets] " + (isPush ? "Received push" : "Downloaded") + ": " + relativePath);
+                        LOGGER.warn("[BBS Assets] " + (isPush ? "Received push" : "Downloaded") + ": " + relativePath);
                         TogetherClientNetwork.forgetDownload(relativePath);
                         AssetSyncTracker.done(relativePath);
                         assetSendRetries.remove(relativePath);
@@ -1746,7 +1746,7 @@ public class TogetherClientNetwork {
                         }
                     }
                     catch (Exception e) {
-                        e.printStackTrace();
+                        LOGGER.warn("e", e);
                         if (isPush) {
                             AssetSyncTracker.error(relativePath);
                             return;
@@ -1872,14 +1872,14 @@ public class TogetherClientNetwork {
                 PENDING_DOWNLOADS.remove(entry.getKey());
                 AssetSyncTracker.error(entry.getKey());
                 ++assetDownloadErrors;
-                System.out.println("[BBS Assets] Giving up on stalled file: " + entry.getKey());
+                LOGGER.warn("[BBS Assets] Giving up on stalled file: " + entry.getKey());
                 finishDownloadTask();
                 continue;
             }
             state[2] += 1L;
             state[1] = now;
             retry.add(entry.getKey());
-            System.out.println("[BBS Assets] Re-requesting stalled file (" + state[2] + "/" + DOWNLOAD_STALL_RETRIES + "): " + entry.getKey());
+            LOGGER.warn("[BBS Assets] Re-requesting stalled file (" + state[2] + "/" + DOWNLOAD_STALL_RETRIES + "): " + entry.getKey());
         }
         if (retry.isEmpty()) {
             return;
@@ -1998,7 +1998,7 @@ public class TogetherClientNetwork {
                     });
                 }
                 catch (Exception e) {
-                    e.printStackTrace();
+                    LOGGER.warn("e", e);
                 }
             }, "BBSTogether-AssetHint");
             thread.setDaemon(true);
@@ -2273,7 +2273,7 @@ public class TogetherClientNetwork {
         } catch (Exception e) {
             /* Never lose the accept just because the snapshot could not be serialized: the
              * server then commits the branch working copy it already has. */
-            e.printStackTrace();
+            LOGGER.warn("e", e);
             payload = new byte[0];
         }
 
@@ -2457,7 +2457,7 @@ public class TogetherClientNetwork {
                 last = e;
             }
             if (attempt < UPLOAD_MAX_ATTEMPTS) {
-                System.out.println("[BBS Assets] Upload attempt " + attempt + " failed for " + relPath + " (" + last.getMessage() + "), retrying");
+                LOGGER.warn("[BBS Assets] Upload attempt " + attempt + " failed for " + relPath + " (" + last.getMessage() + "), retrying");
                 Thread.sleep(2000L * attempt);
             }
         }
@@ -2482,7 +2482,7 @@ public class TogetherClientNetwork {
         if (!isBBSTogetherOnServer) return;
         resyncMode = 2;
         AssetSyncTracker.beginScan();
-        System.out.println("[BBS Assets] Manual upload requested — waiting for the server's asset manifest");
+        LOGGER.warn("[BBS Assets] Manual upload requested — waiting for the server's asset manifest");
         sendManifestVersionQuery();
     }
 
@@ -2503,16 +2503,6 @@ public class TogetherClientNetwork {
         PacketByteBuf buf = PacketByteBufs.create();
         buf.writeBoolean(((Boolean)TogetherSettings.assetSyncReceive.get()).booleanValue());
         TogetherClientNetworking.send((Identifier)TogetherServerNetwork.SERVER_SYNC_PREF, (PacketByteBuf)buf);
-    }
-
-    /** B2: publish {relativePath: sha1} of our local assets so the server can skip us for
-     * pushes of files we already own. Debounced; the server-side filter is best-effort.
-     *
-     * <p>A1/A2: this only sends what changed since the last report (and nothing at all when
-     * nothing changed), because a full inventory of a few thousand assets is 100+ KB of upload
-     * per call and the diff pass used to call it unconditionally —twice.</p> */
-    private static boolean isLocalTransferTemp(String relativePath) {
-        return TogetherClientNetwork.isTransferTemp(relativePath);
     }
 
     private static boolean isPublishableAsset(String relativePath) {
@@ -2558,13 +2548,19 @@ public class TogetherClientNetwork {
             }
             catch (Exception ignored) {}
             if (count > 0) {
-                System.out.println("[BBS Together] Removed leftover transfer temp files: " + count + " file(s), " + (removed / 1024L / 1024L) + " MiB");
+                LOGGER.warn("[BBS Together] Removed leftover transfer temp files: " + count + " file(s), " + (removed / 1024L / 1024L) + " MiB");
             }
         }, "BBSTogether-TempCleanup");
         thread.setDaemon(true);
         thread.start();
     }
 
+    /** B2: publish {relativePath: sha1} of our local assets so the server can skip us for
+     * pushes of files we already own. Debounced; the server-side filter is best-effort.
+     *
+     * <p>A1/A2: this only sends what changed since the last report (and nothing at all when
+     * nothing changed), because a full inventory of a few thousand assets is 100+ KB of upload
+     * per call and the diff pass used to call it unconditionally —twice.</p> */
     private static void sendAssetInventory() {
         if (!isBBSTogetherOnServer || MinecraftClient.getInstance().player == null) {
             return;
@@ -2608,7 +2604,7 @@ public class TogetherClientNetwork {
                     /* Half-written slice temps are not assets: reporting them made every client
                      * hash its own leftovers (hundreds of MB after a few aborted downloads) and
                      * advertise paths that the server must not know about. */
-                    if (TogetherClientNetwork.isLocalTransferTemp(rel)) {
+                    if (TogetherClientNetwork.isTransferTemp(rel)) {
                         return;
                     }
                     local.put(rel, TogetherClientNetwork.sha1OfLocalFileCached((Path)p));
@@ -2685,7 +2681,7 @@ public class TogetherClientNetwork {
             }
         }
         catch (Exception e) {
-            e.printStackTrace();
+            LOGGER.warn("e", e);
         }
         finally {
             /* Persist whatever was hashed so the next join does not re-read gigabytes. */
@@ -2747,7 +2743,7 @@ public class TogetherClientNetwork {
                 }
             }
             catch (Exception e) {
-                e.printStackTrace();
+                LOGGER.warn("e", e);
             }
             finally {
                 filmInventoryInFlight.set(false);
@@ -2847,11 +2843,11 @@ public class TogetherClientNetwork {
             assetSendRetries.remove(path);
             AssetSyncTracker.error(path);
             ++assetDownloadErrors;
-            System.out.println("[BBS Assets] Server kept deferring " + path + " (" + code + "), giving up after " + ASSET_SEND_MAX_RETRIES + " retries");
+            LOGGER.warn("[BBS Assets] Server kept deferring " + path + " (" + code + "), giving up after " + ASSET_SEND_MAX_RETRIES + " retries");
             return;
         }
         long delayMs = 2000L * attempt;
-        System.out.println("[BBS Assets] Server deferred " + path + " (" + code + "), retry " + attempt + " in " + delayMs + " ms");
+        LOGGER.warn("[BBS Assets] Server deferred " + path + " (" + code + "), retry " + attempt + " in " + delayMs + " ms");
         AUTO_SYNC_SCHEDULER.schedule(() -> {
             if (!isBBSTogetherOnServer || MinecraftClient.getInstance().player == null) {
                 return;
@@ -2894,7 +2890,7 @@ public class TogetherClientNetwork {
             }
         }
         catch (Exception e) {
-            e.printStackTrace();
+            LOGGER.warn("e", e);
         }
     }
 
@@ -3062,7 +3058,7 @@ public class TogetherClientNetwork {
                     data = DataStorageUtils.readFromBytes(raw);
                 }
                 catch (Exception e) {
-                    System.out.println("[BBSTogether] Malformed film branch state for " + filmId + ": " + e.getMessage());
+                    LOGGER.warn("[BBSTogether] Malformed film branch state for " + filmId + ": " + e.getMessage());
                     return;
                 }
 
@@ -3109,7 +3105,7 @@ public class TogetherClientNetwork {
                     data = DataStorageUtils.readFromBytes(raw);
                 }
                 catch (Exception e) {
-                    System.out.println("[BBSTogether] Malformed film save sync for " + filmId + ": " + e.getMessage());
+                    LOGGER.warn("[BBSTogether] Malformed film save sync for " + filmId + ": " + e.getMessage());
                     return;
                 }
                 if (!data.isMap()) {
@@ -3456,7 +3452,7 @@ public class TogetherClientNetwork {
     private static void handleModelDeletedPacket(MinecraftClient client, String modelId) {
         client.execute(() -> {
             boolean removed = deleteLocalModelFolder(modelId);
-            System.out.println("[BBSTogether] Server deleted model " + modelId + (removed ? "; removed the local copy" : "; no local copy found"));
+            LOGGER.warn("[BBSTogether] Server deleted model " + modelId + (removed ? "; removed the local copy" : "; no local copy found"));
         });
     }
 
@@ -3496,7 +3492,7 @@ public class TogetherClientNetwork {
             });
         }
         catch (Exception e) {
-            e.printStackTrace();
+            LOGGER.warn("e", e);
             ok = false;
         }
         localOnlyModels.remove(modelId);
@@ -4071,7 +4067,7 @@ public class TogetherClientNetwork {
                 data = DataStorageUtils.readFromBytes(payload);
             }
             catch (Exception e) {
-                System.out.println("[BBSTogether] Malformed film data sync for " + filmId + ": " + e.getMessage());
+                LOGGER.warn("[BBSTogether] Malformed film data sync for " + filmId + ": " + e.getMessage());
                 return;
             }
             if (data == null) {
@@ -4313,7 +4309,7 @@ public class TogetherClientNetwork {
             ContentType.FILMS.getRepository().save(filmId, data);
         }
         catch (Exception exception) {
-            exception.printStackTrace();
+            LOGGER.warn("exception", exception);
         }
     }
 

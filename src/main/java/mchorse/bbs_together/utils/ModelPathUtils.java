@@ -56,9 +56,9 @@ public class ModelPathUtils
         String folder = after.substring(0, slash);
 
         /* Never strip anything off the folder: a folder name may legitimately contain a dot
-         * ("Steve 9.0 Model"), and stripping there used to collapse unrelated model folders
-         * into the same id ("PBR_ALL/Steve 9"), which then tripped the per-model size caps
-         * on the wrong model and left folders holding nothing but config.json. */
+         * ("Steve 9.0 Model"), and stripping there collapses unrelated model folders into the
+         * same id ("PBR_ALL/Steve 9"), which then trips the per-model size caps on the wrong
+         * model and leaves folders holding nothing but config.json. */
         return folder;
     }
 

@@ -15,17 +15,20 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Durable "this model was deliberately deleted" markers.
  *
- * <p>The old in-memory 30-minute map could not survive a restart and the client upload
+ * <p>These live on disk: an in-memory 30-minute map could not survive a restart and the client upload
  * pass treats a missing manifest entry as "the server does not have it yet", so offline
  * clients resurrected deleted models. Tombstones now live in
  * {@code <world>/bbs/asset_tombstones.json}; they are removed only by an explicit restore
  * command (or by re-creating the model through an admin action).</p>
  */
 public final class AssetTombstones {
+    private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/AssetTombstones");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Map<String, Long> DELETED = new ConcurrentHashMap<>();
     private static final int MAX_TOMBSTONES = 10_000;
@@ -118,7 +121,7 @@ public final class AssetTombstones {
             trim();
         }
         catch (Exception e) {
-            System.err.println("[BBSTogether] Failed to load asset tombstones: " + e);
+            LOGGER.warn("[BBSTogether] Failed to load asset tombstones: " + e);
         }
     }
 
@@ -155,7 +158,7 @@ public final class AssetTombstones {
             dirty = false;
         }
         catch (Exception e) {
-            System.err.println("[BBSTogether] Failed to save asset tombstones: " + e);
+            LOGGER.warn("[BBSTogether] Failed to save asset tombstones: " + e);
         }
     }
 }

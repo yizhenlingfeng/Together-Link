@@ -24,6 +24,8 @@ import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The server-side behavior log: who edited / downloaded / uploaded what, since
@@ -37,6 +39,7 @@ import java.util.concurrent.TimeUnit;
  */
 public class BehaviorLogManager
 {
+    private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/BehaviorLogManager");
     /** How many detail items a single entry keeps at most. */
     private static final int MAX_ITEMS = 64;
     /** How many per-repeat timestamps a merged entry keeps at most (oldest dropped). */
@@ -523,7 +526,7 @@ public class BehaviorLogManager
 
         if (profile == null)
         {
-            System.out.println("[BBSTogether] Couldn't resolve a profile for " + targetId + ", op change ignored");
+            LOGGER.warn("[BBSTogether] Couldn't resolve a profile for " + targetId + ", op change ignored");
 
             return false;
         }
@@ -552,7 +555,7 @@ public class BehaviorLogManager
             server.getCommandManager().sendCommandTree(target);
         }
 
-        System.out.println("[BBSTogether] " + PlayerCompat.name(profile) + (op ? " is now an operator" : " is no longer an operator"));
+        LOGGER.warn("[BBSTogether] " + PlayerCompat.name(profile) + (op ? " is now an operator" : " is no longer an operator"));
 
         return true;
     }
@@ -625,7 +628,7 @@ public class BehaviorLogManager
         }
         catch (Exception e)
         {
-            System.err.println("Failed to load BBS Together behavior log: " + e);
+            LOGGER.warn("Failed to load BBS Together behavior log: " + e);
         }
     }
 
@@ -693,7 +696,7 @@ public class BehaviorLogManager
         }
         catch (Throwable e)
         {
-            System.err.println("Failed to save BBS Together behavior log: " + e);
+            LOGGER.warn("Failed to save BBS Together behavior log: " + e);
         }
     }
 }

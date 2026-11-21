@@ -18,10 +18,13 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 @Environment(value=EnvType.CLIENT)
 @Mixin(value={UIFilmUndoHandler.class}, remap=false)
 public class UIFilmUndoHandlerMixin {
+    private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/mixin/UIFilmUndoHandlerMixin");
     @Shadow
     private Set<BaseValue> syncData;
     @Unique
@@ -103,7 +106,7 @@ public class UIFilmUndoHandlerMixin {
             return field;
         }
         catch (NoSuchFieldException noSuchFieldException) {
-            System.err.println("[BBS Together] UIFilmUndoHandlerMixin: could not find UIFormUndoHandler#uiElement via reflection: " + noSuchFieldException.getMessage());
+            LOGGER.warn("[BBS Together] UIFilmUndoHandlerMixin: could not find UIFormUndoHandler#uiElement via reflection: " + noSuchFieldException.getMessage());
             return null;
         }
     }

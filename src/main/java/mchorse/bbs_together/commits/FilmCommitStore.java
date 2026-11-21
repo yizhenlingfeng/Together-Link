@@ -19,6 +19,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Per film commit history, stored next to the films themselves.
@@ -40,6 +42,7 @@ import java.util.Set;
  */
 public final class FilmCommitStore
 {
+    private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/FilmCommitStore");
     public static final String BRANCH_MAIN = "main";
 
     private static final String INDEX = "index.bin";
@@ -200,7 +203,7 @@ public final class FilmCommitStore
         }
         catch (IOException e)
         {
-            System.err.println("[BBSTogether] Failed to create commit folder " + store.folder + ": " + e);
+            LOGGER.warn("[BBSTogether] Failed to create commit folder " + store.folder + ": " + e);
 
             return;
         }
@@ -313,7 +316,7 @@ public final class FilmCommitStore
         }
         catch (Exception e)
         {
-            System.err.println("Failed to load film commits of \"" + store.filmId + "\": " + e);
+            LOGGER.warn("Failed to load film commits of \"" + store.filmId + "\": " + e);
         }
     }
 
@@ -350,7 +353,7 @@ public final class FilmCommitStore
         }
         catch (IOException e)
         {
-            System.err.println("Failed to save film commits of \"" + store.filmId + "\": " + e);
+            LOGGER.warn("Failed to save film commits of \"" + store.filmId + "\": " + e);
         }
     }
 
@@ -399,7 +402,7 @@ public final class FilmCommitStore
         }
         catch (Exception e)
         {
-            System.err.println("Failed to read film snapshot \"" + commitId + "\": " + e);
+            LOGGER.warn("Failed to read film snapshot \"" + commitId + "\": " + e);
 
             return null;
         }
@@ -567,7 +570,7 @@ public final class FilmCommitStore
         }
         catch (Exception e)
         {
-            System.err.println("Failed to read film commit diff \"" + commitId + "\": " + e);
+            LOGGER.warn("Failed to read film commit diff \"" + commitId + "\": " + e);
 
             return null;
         }
@@ -848,7 +851,7 @@ public final class FilmCommitStore
     /**
      * Squash every commit from {@code targetId} up to the branch head into one commit at the
      * target's position. The resulting commit keeps the branch head's film data, so no content
-     * is lost; the old target and the commits above it are removed from the history.
+     * is lost; the previous target and the commits above it are removed from the history.
      *
      * @return the replacement commit, or {@code null} when the target is not an ancestor of
      *         the branch head or the range is shared with another branch
@@ -1071,7 +1074,7 @@ public final class FilmCommitStore
         }
         catch (IOException e)
         {
-            System.err.println("Failed to write film commit \"" + commit.id + "\": " + e);
+            LOGGER.warn("Failed to write film commit \"" + commit.id + "\": " + e);
 
             return null;
         }
@@ -1277,7 +1280,7 @@ public final class FilmCommitStore
             if (hasEntries(to))
             {
                 /* Never overwrite another film's history because BBS allowed a rename to it. */
-                System.err.println("[BBSTogether] Film commit folder already exists for " + newId + "; leaving " + oldId + " untouched");
+                LOGGER.warn("[BBSTogether] Film commit folder already exists for " + newId + "; leaving " + oldId + " untouched");
 
                 return;
             }
@@ -1300,7 +1303,7 @@ public final class FilmCommitStore
             {
                 if (hasEntries(to))
                 {
-                    System.err.println("[BBSTogether] Film commit folder already exists for " + newId + "; leaving " + oldId + " untouched");
+                    LOGGER.warn("[BBSTogether] Film commit folder already exists for " + newId + "; leaving " + oldId + " untouched");
 
                     return;
                 }

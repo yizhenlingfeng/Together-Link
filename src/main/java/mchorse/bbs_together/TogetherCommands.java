@@ -23,8 +23,11 @@ import net.minecraft.server.command.CommandManager;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.text.Text;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public class TogetherCommands {
+    private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/TogetherCommands");
     public static void register(CommandDispatcher<ServerCommandSource> dispatcher, CommandRegistryAccess registryAccess, CommandManager.RegistrationEnvironment env) {
         RequiredArgumentBuilder<ServerCommandSource, EntitySelector> target = CommandManager.argument("targets", EntityArgumentType.players());
         target.executes(ctx -> {
@@ -101,7 +104,7 @@ public class TogetherCommands {
             for (ServerPlayerEntity player : players) {
                 BbsOpManager.set(player.getUuid(), level);
                 source.sendFeedback(() -> Text.translatable("bbs_together.command.bbsop.set", PlayerCompat.name(player.getGameProfile()), level), false);
-                System.out.println("[BBSTogether] " + source.getName() + " set " + PlayerCompat.name(player.getGameProfile()) + " BBS op level to " + level);
+                LOGGER.warn("[BBSTogether] " + source.getName() + " set " + PlayerCompat.name(player.getGameProfile()) + " BBS op level to " + level);
             }
             /* Push immediately so every online client refreshes its UI lock state. */
             BbsOpManager.syncToAll(source.getServer());

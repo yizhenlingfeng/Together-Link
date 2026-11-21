@@ -77,9 +77,9 @@ public class FilmLoadQuietMixin
     }
 
     /**
-     * BBS' manager-data SAVE used to write the main {@code .dat} regardless of the sender's
-     * branch. In a branch-aware session that meant a player editing a side branch overwrote
-     * the default-branch file (and its backups) with their branch. Route the save into the
+     * BBS' manager-data SAVE writes the main {@code .dat} regardless of the sender's branch,
+     * so in a branch-aware session a player editing a side branch would overwrite the
+     * default-branch file (and its backups) with their branch. Route the save into the
      * player's working copy instead; the dedicated film-save packet still merges and
      * broadcasts the change.
      */

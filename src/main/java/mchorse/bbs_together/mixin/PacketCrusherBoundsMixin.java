@@ -11,8 +11,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /**
  * Last-resort bounds check for BBS' own static crusher (model block form/transform
  * channels). The Together channels use {@code SafeServerPacketCrusher}, but BBS handlers
- * still feed the static crusher; a single packet with a huge {@code total} used to request
- * a multi-gigabyte {@code ByteArrayOutputStream}.
+ * still feed the static crusher, and a single packet with a huge {@code total} would
+ * allocate a multi-gigabyte {@code ByteArrayOutputStream}.
  */
 @Mixin(value = PacketCrusher.class, remap = false)
 public class PacketCrusherBoundsMixin

@@ -1,6 +1,8 @@
 package mchorse.bbs_together.network;
 
 import net.minecraft.util.Identifier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Keeps a single encoded custom packet under the vanilla inbound limit.
@@ -15,6 +17,7 @@ import net.minecraft.util.Identifier;
  */
 public final class PacketSizeGuard
 {
+    private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/PacketSizeGuard");
     /** Vanilla's inbound packet limit ({@code Payload may not be larger than 32767 bytes}). */
     public static final int MAX_PAYLOAD = 32767;
 
@@ -34,7 +37,7 @@ public final class PacketSizeGuard
     /** Logs why a chunk was dropped. Only the crushers' per-chunk send paths should call this. */
     public static void warn(Identifier channel, int length)
     {
-        System.out.println("[BBS Together] Dropped oversized chunk for " + channel + " (" + length
+        LOGGER.warn("[BBS Together] Dropped oversized chunk for " + channel + " (" + length
             + " bytes > " + MAX_PAYLOAD + "); Minecraft would disconnect the receiver, so it was not sent.");
     }
 }

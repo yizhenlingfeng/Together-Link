@@ -9,9 +9,9 @@ import mchorse.bbs_together.locks.AssetLockType;
 import net.minecraft.server.network.ServerPlayerEntity;
 
 /**
- * One gate for every server-side film write. Film writes used to be split across the BBS
- * manager-data path, the dedicated Together save/delta path, commits/branches, undo and the
- * legacy snapshot channels; each one remembered a different subset of the rules. A
+ * One gate for every server-side film write. Film writes are otherwise spread across the
+ * BBS manager-data path, the dedicated Together save/delta path, commits/branches, undo and
+ * the legacy snapshot channels, and each of those remembers a different subset of the rules. A
  * missing combination (most notably the cooperative-recording lock) let one path overwrite
  * a film that another path had just frozen.
  *

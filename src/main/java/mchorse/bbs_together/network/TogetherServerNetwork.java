@@ -98,8 +98,11 @@ import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public class TogetherServerNetwork {
+    private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/TogetherServerNetwork");
     public static final Identifier SERVER_SYNC_PREF = Identifier.of("bbs_together", "s_sync_pref");
     public static final Identifier SERVER_ASSET_REPORT = Identifier.of("bbs_together", "s_asset_report");
     public static final Identifier SERVER_ASSET_REPORT_DELTA = Identifier.of("bbs_together", "s_asset_report_delta");
@@ -216,8 +219,8 @@ public class TogetherServerNetwork {
     private static final ConcurrentHashMap<UUID, String> playerInFilmScreen = new ConcurrentHashMap();
     private static final ConcurrentHashMap<UUID, Integer> playerColors = new ConcurrentHashMap();
     private static final Set<String> deletedFilmIds = Collections.synchronizedSet(new HashSet());
-    /** Upper bounds for the two server caches that used to grow for the whole uptime. Film
-     *  snapshots hold a full serialized film per film+branch, so keep the bound small. */
+    /** Upper bounds for the two server caches; without them they grow for the whole uptime.
+     *  Film snapshots hold a full serialized film per film+branch, so keep the bound small. */
     private static final int FILM_SNAPSHOT_CACHE_MAX = 32;
     private static final int ASSET_HASH_CACHE_MAX = 20000;
     /** Access-order LRU: a snapshot that is asked for stays, the least recently used is evicted. */
@@ -283,8 +286,8 @@ public class TogetherServerNetwork {
         t.setDaemon(true);
         return t;
     });
-    /** Shared I/O pool for manifest/inventory/request work. These used to create one
-     *  unbounded thread per packet, so a client spamming resync could exhaust the JVM. */
+    /** Shared I/O pool for manifest/inventory/request work: a bounded pool, never one thread
+     *  per packet, so a client spamming resync cannot exhaust the JVM. */
     private static final ThreadPoolExecutor ASSET_IO_EXECUTOR = new ThreadPoolExecutor(
         3, 3, 0L, TimeUnit.MILLISECONDS,
         new ArrayBlockingQueue<>(128),
@@ -438,7 +441,7 @@ public class TogetherServerNetwork {
         try {
             data = FilmBranchStore.workingData(filmId, branch);
         } catch (RuntimeException exception) {
-            System.err.println("[BBSTogether] Could not serialize film " + filmId + " / " + branch + ": " + exception);
+            LOGGER.warn("[BBSTogether] Could not serialize film " + filmId + " / " + branch + ": " + exception);
             return;
         }
         if (data == null) {
@@ -749,7 +752,7 @@ public class TogetherServerNetwork {
             }
         }
         catch (Exception e) {
-            e.printStackTrace();
+            LOGGER.warn("e", e);
         }
     }
 
@@ -1096,7 +1099,7 @@ public class TogetherServerNetwork {
                 });
             }
             catch (Exception e) {
-                e.printStackTrace();
+                LOGGER.warn("e", e);
             }
         });
     }
@@ -1125,7 +1128,7 @@ public class TogetherServerNetwork {
             TogetherServerNetwork.sendAllPlayerCommitPositions(server, player);
         }
         catch (Exception e) {
-            e.printStackTrace();
+            LOGGER.warn("e", e);
         }
     }
 
@@ -1226,7 +1229,7 @@ public class TogetherServerNetwork {
                 });
             }
             catch (Exception e) {
-                e.printStackTrace();
+                LOGGER.warn("e", e);
             }
         });
     }
@@ -1249,7 +1252,7 @@ public class TogetherServerNetwork {
                 });
             }
             catch (Exception e) {
-                e.printStackTrace();
+                LOGGER.warn("e", e);
             }
         });
     }
@@ -1273,7 +1276,7 @@ public class TogetherServerNetwork {
                 });
             }
             catch (Exception e) {
-                e.printStackTrace();
+                LOGGER.warn("e", e);
             }
         });
     }
@@ -1340,7 +1343,7 @@ public class TogetherServerNetwork {
                 }
                 String uploadModelId = ModelPathUtils.extractModelId(relativePath);
                 if (uploadModelId != null && TogetherServerNetwork.isModelTombstoned(uploadModelId)) {
-                    System.out.println("[BBSTogether] Ignored upload of recently deleted model " + uploadModelId + " from " + PlayerCompat.name(uploader.getGameProfile()));
+                    LOGGER.warn("[BBSTogether] Ignored upload of recently deleted model " + uploadModelId + " from " + PlayerCompat.name(uploader.getGameProfile()));
                     TogetherServerNetwork.ackAssetUpload(server, uploader, relativePath, sha1, false, "deleted");
                     return;
                 }
@@ -1355,7 +1358,7 @@ public class TogetherServerNetwork {
                     return;
                 }
                 if (!TogetherServerNetwork.uploadBaseMatches(target, baseMtime)) {
-                    System.out.println("[BBS Assets] Upload rejected (stale base): " + relativePath);
+                    LOGGER.warn("[BBS Assets] Upload rejected (stale base): " + relativePath);
                     TogetherServerNetwork.ackAssetUpload(server, uploader, relativePath, sha1, false, "stale_base");
                     TogetherServerNetwork.sendAssetManifest(server, uploader);
                     return;
@@ -1405,13 +1408,13 @@ public class TogetherServerNetwork {
                         String actual = TogetherServerNetwork.sha1OfPath(tmp);
                         if (!sha1.isEmpty() && !actual.equalsIgnoreCase(sha1)) {
                             Files.deleteIfExists(tmp);
-                            System.out.println("[BBS Assets] Upload rejected (sha1 mismatch): " + relativePath);
+                            LOGGER.warn("[BBS Assets] Upload rejected (sha1 mismatch): " + relativePath);
                             TogetherServerNetwork.ackAssetUpload(server, uploader, relativePath, sha1, false, "sha_mismatch");
                             return;
                         }
                         if (!TogetherServerNetwork.uploadBaseMatches(target, baseMtime)) {
                             Files.deleteIfExists(tmp);
-                            System.out.println("[BBS Assets] Upload rejected (stale base at final slice): " + relativePath);
+                            LOGGER.warn("[BBS Assets] Upload rejected (stale base at final slice): " + relativePath);
                             TogetherServerNetwork.ackAssetUpload(server, uploader, relativePath, sha1, false, "stale_base");
                             TogetherServerNetwork.sendAssetManifest(server, uploader);
                             return;
@@ -1428,7 +1431,7 @@ public class TogetherServerNetwork {
                     }
                     String actual = TogetherServerNetwork.sha1OfBytes(bytes);
                     if (!sha1.isEmpty() && !actual.equalsIgnoreCase(sha1)) {
-                        System.out.println("[BBS Assets] Upload rejected (sha1 mismatch): " + relativePath);
+                        LOGGER.warn("[BBS Assets] Upload rejected (sha1 mismatch): " + relativePath);
                         TogetherServerNetwork.ackAssetUpload(server, uploader, relativePath, sha1, false, "sha_mismatch");
                         return;
                     }
@@ -1436,7 +1439,7 @@ public class TogetherServerNetwork {
                     changed = existingSha1 == null || !existingSha1.equalsIgnoreCase(actual);
                     if (changed) {
                         if (!TogetherServerNetwork.uploadBaseMatches(target, baseMtime)) {
-                            System.out.println("[BBS Assets] Upload rejected (stale base): " + relativePath);
+                            LOGGER.warn("[BBS Assets] Upload rejected (stale base): " + relativePath);
                             TogetherServerNetwork.ackAssetUpload(server, uploader, relativePath, sha1, false, "stale_base");
                             TogetherServerNetwork.sendAssetManifest(server, uploader);
                             return;
@@ -1457,7 +1460,7 @@ public class TogetherServerNetwork {
                 }
                 catch (Exception e) {
                     TogetherServerNetwork.ackAssetUpload(server, uploader, relativePath, sha1, false, "io_error");
-                    e.printStackTrace();
+                    LOGGER.warn("e", e);
                 }
             }
             });
@@ -1611,8 +1614,8 @@ public class TogetherServerNetwork {
         int fTotal = totalSlices;
         long transferStartNs = TransferLog.begin("egress", player.getUuid(), task.relativePath, size);
         long transferBudgetWaitNs = 0L;
-        /* Count what actually reached a socket. TransferLog.complete used to run even when every
-         * slice was discarded, which hid dead transfers from the ops tooling. */
+        /* Count what actually reached a socket: TransferLog.complete only runs for slices that
+         * were written, so dead transfers stay visible to the ops tooling. */
         AtomicInteger finishedSlices = new AtomicInteger(0);
         AtomicInteger sentSlices = new AtomicInteger(0);
         AtomicBoolean settled = new AtomicBoolean(false);
@@ -1648,7 +1651,7 @@ public class TogetherServerNetwork {
                         }
                     }
                     catch (Exception e) {
-                        e.printStackTrace();
+                        LOGGER.warn("e", e);
                     }
                     finally {
                         if (sent) {
@@ -1774,7 +1777,7 @@ public class TogetherServerNetwork {
             FilmBranchStore.save(filmId, branch);
         }
         catch (Exception e) {
-            e.printStackTrace();
+            LOGGER.warn("e", e);
         }
     }
 
@@ -1793,7 +1796,7 @@ public class TogetherServerNetwork {
         }
         filmSaveDirty.clear();
         int written = FilmBranchStore.saveAll();
-        System.out.println("[BBSTogether] Flushed film saves: " + written + " written, " + dirty + " dirty, " + debounced + " debounced, " + cached + " cached, " + (System.currentTimeMillis() - started) + " ms");
+        LOGGER.warn("[BBSTogether] Flushed film saves: " + written + " written, " + dirty + " dirty, " + debounced + " debounced, " + cached + " cached, " + (System.currentTimeMillis() - started) + " ms");
     }
 
     private static void handleSyncPref(MinecraftServer server, ServerPlayerEntity player, PacketByteBuf buf) {
@@ -1811,12 +1814,12 @@ public class TogetherServerNetwork {
          * silently missing sync. We do NOT disconnect: mod clients are lenient about unknown
          * channels, and a hard kick on every join is a worse failure than degraded receipts. */
         if (protocol > PROTOCOL_VERSION) {
-            System.out.println("[BBSTogether] Player " + player.getName().getString()
+            LOGGER.warn("[BBSTogether] Player " + player.getName().getString()
                 + " speaks protocol " + protocol + ", newer than this server's " + PROTOCOL_VERSION
                 + "; running in the common subset (some sync features may be unavailable).");
         }
         else if (protocol < MIN_SUPPORTED_PROTOCOL) {
-            System.out.println("[BBSTogether] Player " + player.getName().getString()
+            LOGGER.warn("[BBSTogether] Player " + player.getName().getString()
                 + " speaks protocol " + protocol + ", older than the supported " + MIN_SUPPORTED_PROTOCOL
                 + "; sync receipts are disabled for this player.");
         }
@@ -1856,8 +1859,8 @@ public class TogetherServerNetwork {
                     }
                 }
                 catch (Exception e) {
-                    System.out.println("[BBSTogether] Malformed asset report player=" + playerId);
-                    e.printStackTrace();
+                    LOGGER.warn("[BBSTogether] Malformed asset report player=" + playerId);
+                    LOGGER.warn("e", e);
                     return;
                 }
                 HashMap<String, String> snapshot = owned;
@@ -1899,8 +1902,8 @@ public class TogetherServerNetwork {
                     }
                 }
                 catch (Exception e) {
-                    System.out.println("[BBSTogether] Malformed asset delta player=" + playerId);
-                    e.printStackTrace();
+                    LOGGER.warn("[BBSTogether] Malformed asset delta player=" + playerId);
+                    LOGGER.warn("e", e);
                     return;
                 }
                 HashMap<String, String> u = updates;
@@ -1965,13 +1968,13 @@ public class TogetherServerNetwork {
                             pending.add(new Object[]{filmId, branch, filmData});
                         }
                         catch (Exception e) {
-                            System.out.println("[BBSTogether] Film inventory skipped film=" + filmId);
+                            LOGGER.warn("[BBSTogether] Film inventory skipped film=" + filmId);
                         }
                     }
                 }
                 catch (Exception e) {
-                    System.out.println("[BBSTogether] Malformed film inventory player=" + playerId);
-                    e.printStackTrace();
+                    LOGGER.warn("[BBSTogether] Malformed film inventory player=" + playerId);
+                    LOGGER.warn("e", e);
                     return;
                 }
                 ServerPlayerEntity online = server.getPlayerManager().getPlayer(playerId);
@@ -2165,8 +2168,8 @@ public class TogetherServerNetwork {
                     replayData = DataStorageUtils.readFromBytes((byte[])bytes);
                 }
                 catch (Exception e) {
-                    System.out.println("[BBSTogether] Malformed replay finished player=" + playerId + " film=" + filmId);
-                    e.printStackTrace();
+                    LOGGER.warn("[BBSTogether] Malformed replay finished player=" + playerId + " film=" + filmId);
+                    LOGGER.warn("e", e);
                     return;
                 }
                 if (!replayData.isMap()) {
@@ -2215,8 +2218,8 @@ public class TogetherServerNetwork {
                     incoming = DataStorageUtils.readFromBytes((byte[])bytes);
                 }
                 catch (Exception e) {
-                    System.out.println("[BBSTogether] Malformed master recording player=" + playerId + " film=" + filmId);
-                    e.printStackTrace();
+                    LOGGER.warn("[BBSTogether] Malformed master recording player=" + playerId + " film=" + filmId);
+                    LOGGER.warn("e", e);
                     return;
                 }
                 if (!incoming.isMap()) {
@@ -2305,8 +2308,8 @@ public class TogetherServerNetwork {
                     incoming = DataStorageUtils.readFromBytes((byte[])bytes);
                 }
                 catch (Exception e) {
-                    System.out.println("[BBSTogether] Malformed film save player=" + playerId + " film=" + filmId);
-                    e.printStackTrace();
+                    LOGGER.warn("[BBSTogether] Malformed film save player=" + playerId + " film=" + filmId);
+                    LOGGER.warn("e", e);
                     return;
                 }
                 if (!incoming.isMap()) {
@@ -2317,7 +2320,7 @@ public class TogetherServerNetwork {
                 }
                 String branch = TogetherServerNetwork.playerBranch(filmId, playerId);
                 if (!sentBranch.isEmpty() && !sentBranch.equals(branch)) {
-                    System.out.println("[BBSTogether] Drop save from stale branch player=" + playerId + " film=" + filmId + " sent=" + sentBranch + " current=" + branch);
+                    LOGGER.warn("[BBSTogether] Drop save from stale branch player=" + playerId + " film=" + filmId + " sent=" + sentBranch + " current=" + branch);
                     return;
                 }
                 if (CoopSessionManager.isFilmLockedForEditing(filmId, branch)) {
@@ -2358,7 +2361,7 @@ public class TogetherServerNetwork {
                         return;
                     }
                     if (TogetherServerNetwork.mergedFilmReplays(finalMerged) == 0) {
-                        System.out.println("[BBSTogether] Saved film=" + filmId + " branch=" + branch + " with no replays (incoming=" + finalIncoming + ") player=" + playerId);
+                        LOGGER.warn("[BBSTogether] Saved film=" + filmId + " branch=" + branch + " with no replays (incoming=" + finalIncoming + ") player=" + playerId);
                     }
                     playerEditingFilm.put(playerId, filmId);
                     AtomicBoolean pending = filmSaveDirty.get(key);
@@ -2687,8 +2690,8 @@ public class TogetherServerNetwork {
                     payload = TogetherServerNetwork.readFilmPayload(bytes);
                 }
                 catch (Exception e) {
-                    System.out.println("[BBSTogether] Malformed commit payload player=" + playerId + " film=" + filmId);
-                    e.printStackTrace();
+                    LOGGER.warn("[BBSTogether] Malformed commit payload player=" + playerId + " film=" + filmId);
+                    LOGGER.warn("e", e);
                     return;
                 }
                 server.execute(() -> {
@@ -2717,7 +2720,7 @@ public class TogetherServerNetwork {
                         return;
                     }
                     if (TogetherServerNetwork.mergedFilmReplays(data) == 0) {
-                        System.out.println("[BBSTogether] Committing film=" + filmId + " branch=" + branch + " with no replays (from " + (payload != null ? "client payload" : "server working copy") + ") player=" + playerId);
+                        LOGGER.warn("[BBSTogether] Committing film=" + filmId + " branch=" + branch + " with no replays (from " + (payload != null ? "client payload" : "server working copy") + ") player=" + playerId);
                     }
                     FilmCommit commit = FilmCommitStore.commit(filmId, data, playerId.toString(), PlayerCompat.name(online.getGameProfile()), System.currentTimeMillis(), message, branch);
                     if (commit == null) {
@@ -2747,7 +2750,7 @@ public class TogetherServerNetwork {
             ? Text.translatable("bbs_together.branch.checkout.ok", Text.literal(branch).formatted(Formatting.WHITE)).formatted(Formatting.GREEN)
             : Text.translatable("bbs_together.branch.checkout.failed", Text.literal(branch).formatted(Formatting.WHITE), Text.translatable(reasonKey, reasonArgs)).formatted(Formatting.YELLOW);
         player.sendMessage(message, success);
-        System.out.println("[BBSTogether] Branch checkout " + (success ? "ok" : "failed") + " player=" + PlayerCompat.name(player.getGameProfile()) + " film=" + playerEditingFilm.get(player.getUuid()) + " branch=" + branch + (String)(success ? "" : " reason=" + reasonKey));
+        LOGGER.warn("[BBSTogether] Branch checkout " + (success ? "ok" : "failed") + " player=" + PlayerCompat.name(player.getGameProfile()) + " film=" + playerEditingFilm.get(player.getUuid()) + " branch=" + branch + (String)(success ? "" : " reason=" + reasonKey));
     }
 
     private static void handleBranchCreate(MinecraftServer server, ServerPlayerEntity player, PacketByteBuf buf) {
@@ -2778,7 +2781,7 @@ public class TogetherServerNetwork {
         String filmId = buf.readString();
         String branch = buf.readString(80);
         server.execute(() -> {
-            System.out.println("[BBSTogether] Branch checkout request player=" + PlayerCompat.name(player.getGameProfile()) + " film=" + filmId + " branch=" + branch);
+            LOGGER.warn("[BBSTogether] Branch checkout request player=" + PlayerCompat.name(player.getGameProfile()) + " film=" + filmId + " branch=" + branch);
             if (CoopSessionManager.isPlayerInSession(player.getUuid())) {
                 TogetherServerNetwork.branchCheckoutMessage(player, branch, "bbs_together.branch.reason.coop", false);
                 return;
@@ -2834,19 +2837,19 @@ public class TogetherServerNetwork {
         }
         String current = TogetherServerNetwork.playerBranch(filmId, player);
         if (incomingData != null && sentBranch != null && !sentBranch.isEmpty() && !sentBranch.equals(current)) {
-            System.out.println("[BBSTogether] Ignore coop accept film from stale branch player=" + PlayerCompat.name(player.getGameProfile()) + " film=" + filmId + " sent=" + sentBranch + " current=" + current);
+            LOGGER.warn("[BBSTogether] Ignore coop accept film from stale branch player=" + PlayerCompat.name(player.getGameProfile()) + " film=" + filmId + " sent=" + sentBranch + " current=" + current);
             incomingData = null;
         }
         if (targetBranch.equals(current)) {
             return true;
         }
         if (CoopSessionManager.isFilmLockedForEditing(filmId, current)) {
-            System.out.println("[BBSTogether] Coop branch switch refused (locked) player=" + PlayerCompat.name(player.getGameProfile()) + " film=" + filmId + " branch=" + current);
+            LOGGER.warn("[BBSTogether] Coop branch switch refused (locked) player=" + PlayerCompat.name(player.getGameProfile()) + " film=" + filmId + " branch=" + current);
             return false;
         }
         MapType mapType = data = incomingData != null ? incomingData : FilmBranchStore.workingData(filmId, current);
         if (data == null) {
-            System.out.println("[BBSTogether] Coop branch switch refused (no working data) player=" + PlayerCompat.name(player.getGameProfile()) + " film=" + filmId + " branch=" + current);
+            LOGGER.warn("[BBSTogether] Coop branch switch refused (no working data) player=" + PlayerCompat.name(player.getGameProfile()) + " film=" + filmId + " branch=" + current);
             return false;
         }
         FilmCommit commit = FilmCommitStore.commit(filmId, data, player.getUuid().toString(), PlayerCompat.name(player.getGameProfile()), System.currentTimeMillis(), FilmCommit.autoCoop(targetBranch), current);
@@ -2859,7 +2862,7 @@ public class TogetherServerNetwork {
             BehaviorLogManager.record(player, BehaviorType.EDIT.id, 1, filmId, new ArrayList<String>(), Map.of("commit", commit.id, "branch", current, "coop", "accept"));
         }
         if (!FilmBranchStore.setBranch(filmId, player.getUuid(), targetBranch) || !targetBranch.equals(FilmBranchStore.branchOf(filmId, player.getUuid()))) {
-            System.out.println("[BBSTogether] Coop branch switch failed player=" + PlayerCompat.name(player.getGameProfile()) + " film=" + filmId + " from=" + current + " to=" + targetBranch);
+            LOGGER.warn("[BBSTogether] Coop branch switch failed player=" + PlayerCompat.name(player.getGameProfile()) + " film=" + filmId + " from=" + current + " to=" + targetBranch);
             return false;
         }
         playerEditingFilm.put(player.getUuid(), filmId);
@@ -2876,7 +2879,7 @@ public class TogetherServerNetwork {
         TogetherServerNetwork.together_broadcastCursorSnapshot(server, filmId);
         TogetherServerNetwork.broadcastPlayerCommitPositions(server, filmId);
         player.sendMessage(Text.translatable("bbs_together.branch.coop.switched", Text.literal(current).formatted(Formatting.WHITE), Text.literal(targetBranch).formatted(Formatting.WHITE)).formatted(Formatting.GREEN), false);
-        System.out.println("[BBSTogether] Coop branch switch player=" + PlayerCompat.name(player.getGameProfile()) + " film=" + filmId + " from=" + current + " to=" + targetBranch + (String)(commit == null ? " (nothing to commit)" : " commit=" + commit.id));
+        LOGGER.warn("[BBSTogether] Coop branch switch player=" + PlayerCompat.name(player.getGameProfile()) + " film=" + filmId + " from=" + current + " to=" + targetBranch + (String)(commit == null ? " (nothing to commit)" : " commit=" + commit.id));
         return true;
     }
 
@@ -2996,7 +2999,7 @@ public class TogetherServerNetwork {
             BehaviorLogManager.record(player, BehaviorType.DOWNLOAD.id, 3, (String)modelIds.get(0), modelIds, Map.of("bytes", String.valueOf(totalBytes)));
         }
         catch (Exception e) {
-            e.printStackTrace();
+            LOGGER.warn("e", e);
         }
     }
 
@@ -3016,7 +3019,7 @@ public class TogetherServerNetwork {
             TogetherServerNetwork.queueUploadBehavior(player, modelId, bytes);
         }
         catch (Exception e) {
-            e.printStackTrace();
+            LOGGER.warn("e", e);
         }
     }
 
@@ -3070,7 +3073,7 @@ public class TogetherServerNetwork {
                 continue;
             }
             catch (Exception e) {
-                e.printStackTrace();
+                LOGGER.warn("e", e);
             }
         }
     }
@@ -3130,7 +3133,7 @@ public class TogetherServerNetwork {
                 BehaviorLogManager.record(player, BehaviorType.EDIT.id, subType, target, finalItems, extra);
             }
             catch (Exception e) {
-                e.printStackTrace();
+                LOGGER.warn("e", e);
             }
         });
     }
@@ -3145,7 +3148,7 @@ public class TogetherServerNetwork {
                 TogetherServerNetwork.crusherFor(player).sendGuarded((PlayerEntity)player, CLIENT_BEHAVIOR_LIST, (BaseType)snapshot, null);
             }
             catch (Exception e) {
-                e.printStackTrace();
+                LOGGER.warn("e", e);
             }
         });
     }
@@ -3156,15 +3159,15 @@ public class TogetherServerNetwork {
         server.execute(() -> {
             try {
                 if (!BehaviorLogManager.isOperator(server, player)) {
-                    System.out.println("[BBSTogether] " + PlayerCompat.name(player.getGameProfile()) + " tried to " + (op ? "op" : "deop") + " someone without being an op");
+                    LOGGER.warn("[BBSTogether] " + PlayerCompat.name(player.getGameProfile()) + " tried to " + (op ? "op" : "deop") + " someone without being an op");
                     return;
                 }
                 boolean done = BehaviorLogManager.setOperator(server, targetId, op);
-                System.out.println("[BBSTogether] " + PlayerCompat.name(player.getGameProfile()) + (done ? (op ? " op'ed " : " deop'ed ") : " FAILED to change op status of ") + String.valueOf(targetId));
+                LOGGER.warn("[BBSTogether] " + PlayerCompat.name(player.getGameProfile()) + (done ? (op ? " op'ed " : " deop'ed ") : " FAILED to change op status of ") + String.valueOf(targetId));
                 TogetherServerNetwork.broadcastPermissions(server);
             }
             catch (Exception e) {
-                e.printStackTrace();
+                LOGGER.warn("e", e);
             }
         });
     }
@@ -3175,18 +3178,18 @@ public class TogetherServerNetwork {
         server.execute(() -> {
             try {
                 if (!BbsOpManager.canManage(player)) {
-                    System.out.println("[BBSTogether] " + PlayerCompat.name(player.getGameProfile()) + " tried to set a BBS op level without permission");
+                    LOGGER.warn("[BBSTogether] " + PlayerCompat.name(player.getGameProfile()) + " tried to set a BBS op level without permission");
                     return;
                 }
                 boolean changed = BbsOpManager.set(targetId, level);
                 ServerPlayerEntity target = server.getPlayerManager().getPlayer(targetId);
                 String targetName = target == null ? String.valueOf(targetId) : PlayerCompat.name(target.getGameProfile());
-                System.out.println("[BBSTogether] " + PlayerCompat.name(player.getGameProfile()) + (changed ? " set " : " kept ") + targetName + " BBS op level at " + level);
+                LOGGER.warn("[BBSTogether] " + PlayerCompat.name(player.getGameProfile()) + (changed ? " set " : " kept ") + targetName + " BBS op level at " + level);
                 BbsOpManager.syncToAll(server);
                 TogetherServerNetwork.broadcastPermissions(server);
             }
             catch (Exception e) {
-                e.printStackTrace();
+                LOGGER.warn("e", e);
             }
         });
     }
@@ -3198,7 +3201,7 @@ public class TogetherServerNetwork {
         server.execute(() -> {
             try {
                 if (!BbsOpManager.canManage(player)) {
-                    System.out.println("[BBSTogether] " + PlayerCompat.name(player.getGameProfile()) + " tried to change a BBS domain grant without permission");
+                    LOGGER.warn("[BBSTogether] " + PlayerCompat.name(player.getGameProfile()) + " tried to change a BBS domain grant without permission");
                     return;
                 }
                 BbsOpDomain domain = BbsOpDomain.byId(domainId);
@@ -3207,12 +3210,12 @@ public class TogetherServerNetwork {
                 }
                 boolean changed = BbsOpManager.setGrant(targetId, domain, allowed);
                 if (changed) {
-                    System.out.println("[BBSTogether] " + PlayerCompat.name(player.getGameProfile()) + (allowed ? " allowed " : " denied ") + domain.id + " for " + String.valueOf(targetId));
+                    LOGGER.warn("[BBSTogether] " + PlayerCompat.name(player.getGameProfile()) + (allowed ? " allowed " : " denied ") + domain.id + " for " + String.valueOf(targetId));
                     BbsOpManager.syncToAll(server);
                 }
             }
             catch (Exception e) {
-                e.printStackTrace();
+                LOGGER.warn("e", e);
             }
         });
     }
@@ -3236,7 +3239,7 @@ public class TogetherServerNetwork {
         server.execute(() -> {
             try {
                 if (!BbsOpManager.canOperateLocks(player)) {
-                    System.out.println("[BBSTogether] " + PlayerCompat.name(player.getGameProfile()) + " tried to change an asset lock without permission");
+                    LOGGER.warn("[BBSTogether] " + PlayerCompat.name(player.getGameProfile()) + " tried to change an asset lock without permission");
                     return;
                 }
                 AssetLockType type = AssetLockType.byId(typeId);
@@ -3253,13 +3256,13 @@ public class TogetherServerNetwork {
                 }
                 boolean changed = AssetLockManager.set(player, type, id, mode, members);
                 if (changed) {
-                    System.out.println("[BBSTogether] " + PlayerCompat.name(player.getGameProfile())
+                    LOGGER.warn("[BBSTogether] " + PlayerCompat.name(player.getGameProfile())
                         + (mode == null ? " unlocked " : " locked ") + type.id + " " + id);
                     TogetherServerNetwork.broadcastAssetLocks(server);
                 }
             }
             catch (Exception e) {
-                e.printStackTrace();
+                LOGGER.warn("e", e);
             }
         });
     }
@@ -3311,10 +3314,10 @@ public class TogetherServerNetwork {
                     return;
                 }
                 int removed = BehaviorLogManager.removePlayerLogs(targetId);
-                System.out.println("[BBSTogether] " + PlayerCompat.name(player.getGameProfile()) + " removed " + removed + " log entries of " + String.valueOf(targetId));
+                LOGGER.warn("[BBSTogether] " + PlayerCompat.name(player.getGameProfile()) + " removed " + removed + " log entries of " + String.valueOf(targetId));
             }
             catch (Exception e) {
-                e.printStackTrace();
+                LOGGER.warn("e", e);
             }
         });
     }
@@ -3355,17 +3358,17 @@ public class TogetherServerNetwork {
                 File assetsFolder = BBSMod.getAssetsFolder();
                 File modelDir = new File(assetsFolder, "models/" + modelId.replace('/', File.separatorChar));
                 if (!TogetherServerNetwork.modelFolderHasFiles(modelDir)) {
-                    System.out.println("[BBSTogether] " + PlayerCompat.name(player.getGameProfile()) + " requested deletion of model " + modelId + " which does not exist on the server");
+                    LOGGER.warn("[BBSTogether] " + PlayerCompat.name(player.getGameProfile()) + " requested deletion of model " + modelId + " which does not exist on the server");
                     return;
                 }
                 if (BehaviorLogManager.hasPendingRequest(modelId)) {
                     return;
                 }
                 BehaviorLogManager.recordUnique(player, BehaviorType.OTHER.id, 6, modelId, Collections.singletonList(modelId), Map.of("status", "pending"));
-                System.out.println("[BBSTogether] " + PlayerCompat.name(player.getGameProfile()) + " requested server deletion of model " + modelId);
+                LOGGER.warn("[BBSTogether] " + PlayerCompat.name(player.getGameProfile()) + " requested server deletion of model " + modelId);
             }
             catch (Exception e) {
-                e.printStackTrace();
+                LOGGER.warn("e", e);
             }
         });
     }
@@ -3378,7 +3381,7 @@ public class TogetherServerNetwork {
                 boolean isManager;
                 boolean bl = isManager = BehaviorLogManager.isOperator(server, player) || BbsOpManager.get(player.getUuid()) >= 2;
                 if (!isManager) {
-                    System.out.println("[BBSTogether] " + PlayerCompat.name(player.getGameProfile()) + " tried to decide a model delete request without being a manager");
+                    LOGGER.warn("[BBSTogether] " + PlayerCompat.name(player.getGameProfile()) + " tried to decide a model delete request without being a manager");
                     return;
                 }
                 BehaviorEntry entry = BehaviorLogManager.find(entryId);
@@ -3395,10 +3398,10 @@ public class TogetherServerNetwork {
                 if (approve) {
                     TogetherServerNetwork.deleteServerModel(server, entry.target);
                 }
-                System.out.println("[BBSTogether] " + PlayerCompat.name(player.getGameProfile()) + (approve ? " approved" : " denied") + " the deletion of model " + entry.target);
+                LOGGER.warn("[BBSTogether] " + PlayerCompat.name(player.getGameProfile()) + (approve ? " approved" : " denied") + " the deletion of model " + entry.target);
             }
             catch (Exception e) {
-                e.printStackTrace();
+                LOGGER.warn("e", e);
             }
         });
     }
@@ -3415,7 +3418,7 @@ public class TogetherServerNetwork {
         File modelDir = safeModel.toFile();
         boolean removed = TogetherServerNetwork.deleteModelFolder(modelDir);
         if (!removed) {
-            System.out.println("[BBSTogether] Model " + modelId + " was already gone from the server assets");
+            LOGGER.warn("[BBSTogether] Model " + modelId + " was already gone from the server assets");
         }
         TogetherServerNetwork.tombstoneModel(modelId);
         AssetLockManager.removeForAsset(AssetLockType.MODEL, modelId);
@@ -3448,7 +3451,7 @@ public class TogetherServerNetwork {
             return !dir.exists();
         }
         catch (Exception e) {
-            e.printStackTrace();
+            LOGGER.warn("e", e);
             return false;
         }
     }
@@ -3840,7 +3843,7 @@ public class TogetherServerNetwork {
                     payload = DataStorageUtils.readFromBytes((byte[])bytes);
                 }
                 catch (Exception e) {
-                    System.out.println("[BBSTogether] Malformed film delta film=" + filmId + ": " + e);
+                    LOGGER.warn("[BBSTogether] Malformed film delta film=" + filmId + ": " + e);
                     return;
                 }
                 server.execute(() -> TogetherServerNetwork.applyFilmDataSync(server, playerId, (byte[])bytes, filmId, path, sentBranch, payload));
@@ -3859,7 +3862,7 @@ public class TogetherServerNetwork {
         }
         String branch = TogetherServerNetwork.playerBranch(filmId, player);
         if (!sentBranch.isEmpty() && !sentBranch.equals(branch)) {
-            System.out.println("[BBSTogether] Drop delta from stale branch player=" + PlayerCompat.name(player.getGameProfile()) + " film=" + filmId + " sent=" + sentBranch + " current=" + branch);
+            LOGGER.warn("[BBSTogether] Drop delta from stale branch player=" + PlayerCompat.name(player.getGameProfile()) + " film=" + filmId + " sent=" + sentBranch + " current=" + branch);
             return;
         }
         if (CoopSessionManager.isFilmLockedForEditing(filmId, branch)) {
@@ -3911,7 +3914,7 @@ public class TogetherServerNetwork {
                     }
                 }
                 catch (Exception e) {
-                    e.printStackTrace();
+                    LOGGER.warn("e", e);
                 }
             }
             TogetherServerNetwork.scheduleFilmSave(server, filmId, branch);
@@ -4091,7 +4094,7 @@ public class TogetherServerNetwork {
             if (tracked && target == null) {
                 /* Can't mirror an unresolvable path, but the other editors still need the
                  * rollback; relay it like an ordinary untracked data sync. */
-                System.out.println("[BBSTogether] Undo change relayed without mirroring, unresolvable path: " + String.join(".", c.path));
+                LOGGER.warn("[BBSTogether] Undo change relayed without mirroring, unresolvable path: " + String.join(".", c.path));
             }
             for (Map.Entry<UUID, String> entry : playerEditingFilm.entrySet()) {
                 ServerPlayerEntity other;

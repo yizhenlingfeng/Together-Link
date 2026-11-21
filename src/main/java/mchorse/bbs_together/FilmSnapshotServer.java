@@ -28,8 +28,11 @@ import mchorse.bbs_together.network.TogetherServerNetwork;
 import net.minecraft.util.Identifier;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.MinecraftServer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public final class FilmSnapshotServer {
+    private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/FilmSnapshotServer");
     private static final ConcurrentHashMap<String, LinkedHashSet<UUID>> FILM_ENTRY_ORDER = new ConcurrentHashMap();
     private static final ConcurrentHashMap<UUID, String> ACTIVE_FILM_EDITORS = new ConcurrentHashMap();
     private static final ConcurrentHashMap<UUID, CompressedServerPacketCrusher> SNAPSHOT_CRUSHERS = new ConcurrentHashMap();
@@ -121,7 +124,7 @@ public final class FilmSnapshotServer {
             }
         }
         catch (ReflectiveOperationException reflectiveOperationException) {
-            reflectiveOperationException.printStackTrace();
+            LOGGER.warn("reflectiveOperationException", reflectiveOperationException);
         }
         return Map.of();
     }
@@ -147,7 +150,7 @@ public final class FilmSnapshotServer {
             TogetherServerNetwork.broadcastFilmSavedToAll(minecraftServer, sender, string, branch, mapType);
         }
         catch (Exception e) {
-            e.printStackTrace();
+            LOGGER.warn("e", e);
         }
     }
 
@@ -203,7 +206,7 @@ public final class FilmSnapshotServer {
             TogetherServerNetwork.broadcastReplaySelections(minecraftServer, string);
         }
         catch (Exception e) {
-            e.printStackTrace();
+            LOGGER.warn("e", e);
         }
     }
 
@@ -297,7 +300,7 @@ public final class FilmSnapshotServer {
             map = (Map)((Field)object).get(null);
         }
         catch (ReflectiveOperationException reflectiveOperationException) {
-            reflectiveOperationException.printStackTrace();
+            LOGGER.warn("reflectiveOperationException", reflectiveOperationException);
             return;
         }
         object = map;

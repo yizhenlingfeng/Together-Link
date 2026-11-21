@@ -5,6 +5,8 @@ import mchorse.bbs_mod.BBSMod;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Where the files of one film live.
@@ -31,6 +33,7 @@ import java.nio.file.Files;
  */
 public final class FilmFolders
 {
+    private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/FilmFolders");
     /** Prefix of BBS' per-film backup folder, and of the folder that holds our sidecar. */
     private static final String SIDECAR_PREFIX = "_";
 
@@ -232,7 +235,7 @@ public final class FilmFolders
         }
         catch (IOException e)
         {
-            System.err.println("[BBSTogether] Failed to move " + from + " to " + to + ": " + e);
+            LOGGER.warn("[BBSTogether] Failed to move " + from + " to " + to + ": " + e);
 
             return false;
         }

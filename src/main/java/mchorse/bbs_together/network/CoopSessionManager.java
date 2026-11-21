@@ -30,6 +30,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Cooperative recording sessions ("request coop recording").
@@ -45,6 +47,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * network threads only parse the buffer.</p>
  */
 public final class CoopSessionManager {
+    private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/CoopSessionManager");
     public static final int PHASE_PICKING = 0;
     public static final int PHASE_RECORDING = 1;
 
@@ -374,7 +377,7 @@ public final class CoopSessionManager {
             membership.put(target, session.id);
         }
 
-        System.out.println("[BBSTogether] Coop session " + session.id + " created by " + PlayerCompat.name(host.getGameProfile())
+        LOGGER.warn("[BBSTogether] Coop session " + session.id + " created by " + PlayerCompat.name(host.getGameProfile())
             + " for film " + filmId + " with " + targets.size() + " invitee(s)");
 
         for (ServerPlayerEntity player : targetPlayers) {
@@ -541,7 +544,7 @@ public final class CoopSessionManager {
         session.pendingData.clear();
         session.pendingData.addAll(session.members.keySet());
 
-        System.out.println("[BBSTogether] Coop session " + session.id + " started recording ("
+        LOGGER.warn("[BBSTogether] Coop session " + session.id + " started recording ("
             + session.members.size() + " member(s))");
 
         for (Member member : session.members.values()) {
@@ -712,7 +715,7 @@ public final class CoopSessionManager {
                     session.filmId, mergedNames.isEmpty() ? Collections.singletonList(session.filmId) : mergedNames, extra);
             }
 
-            System.out.println("[BBSTogether] Coop session " + session.id + " merged " + merged
+            LOGGER.warn("[BBSTogether] Coop session " + session.id + " merged " + merged
                 + " take(s) into " + session.filmId);
         }
 
@@ -819,7 +822,7 @@ public final class CoopSessionManager {
             }
         }
 
-        System.out.println("[BBSTogether] Coop session " + session.id + " ended (reason " + reason + ")");
+        LOGGER.warn("[BBSTogether] Coop session " + session.id + " ended (reason " + reason + ")");
     }
 
     /**

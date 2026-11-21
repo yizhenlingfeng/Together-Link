@@ -62,7 +62,7 @@ public final class AssetLockUi
             boolean whitelistHasMembers = lock != null && !lock.whitelist.isEmpty();
             boolean blacklistHasMembers = lock != null && !lock.blacklist.isEmpty();
 
-            /* Show both modes even when both lists already carry players. The old menu hid
+            /* Show both modes even when both lists already carry players: hiding one of them
              * the inactive list, which made it impossible to switch a lock that had entries
              * in both lists without first destroying the active one. */
             if (whitelistHasMembers)

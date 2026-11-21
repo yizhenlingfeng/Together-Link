@@ -14,6 +14,8 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Shares the user form categories ("类别" folders in the form palette) through the asset folder.
@@ -29,6 +31,7 @@ import java.util.Set;
  */
 public final class FormCategorySync
 {
+    private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/FormCategorySync");
     /** Folder under {@code config/bbs/assets} that holds the shared categories. */
     public static final String FOLDER = "form_categories";
 
@@ -118,12 +121,12 @@ public final class FormCategorySync
             }
             catch (Exception e)
             {
-                System.out.println("[BBS Assets] Could not migrate form category " + file.getName());
-                e.printStackTrace();
+                LOGGER.warn("[BBS Assets] Could not migrate form category " + file.getName());
+                LOGGER.warn("e", e);
             }
         }
 
-        System.out.println("[BBS Assets] Migrated " + copied + " form category file(s) into " + target);
+        LOGGER.warn("[BBS Assets] Migrated " + copied + " form category file(s) into " + target);
     }
 
     /**
@@ -178,12 +181,12 @@ public final class FormCategorySync
             section.initiate();
             categories.markDirty();
 
-            System.out.println("[BBS Assets] Reloaded " + section.categories.size() + " shared form category(ies)");
+            LOGGER.warn("[BBS Assets] Reloaded " + section.categories.size() + " shared form category(ies)");
         }
         catch (Throwable e)
         {
             /* Runs from the client tick: anything thrown here would take the game down. */
-            System.out.println("[BBS Assets] Could not reload the shared form categories: " + e);
+            LOGGER.warn("[BBS Assets] Could not reload the shared form categories: " + e);
         }
     }
 
@@ -284,7 +287,7 @@ public final class FormCategorySync
             if (file.delete())
             {
                 removed = true;
-                System.out.println("[BBS Assets] Dropped stale form category " + file.getName());
+                LOGGER.warn("[BBS Assets] Dropped stale form category " + file.getName());
             }
         }
 

@@ -9,7 +9,7 @@ import net.minecraft.util.Identifier;
 
 /**
  * Thin 1.20 networking facade. The 1.21.11 build replaces this class with a
- * payload-based overlay, keeping the old handler lambda shape so the business
+ * payload-based overlay, keeping the same handler lambda shape so the business
  * handlers can stay on {@link PacketByteBuf}.
  */
 public final class TogetherClientNetworking

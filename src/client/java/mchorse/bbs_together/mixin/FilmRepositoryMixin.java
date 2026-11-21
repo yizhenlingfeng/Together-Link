@@ -16,7 +16,7 @@ import java.util.function.Consumer;
  * Serve the most recently received copy of a film straight away when the editor opens it again.
  *
  * <p>Opening a film on a server normally waits for a manager-data round trip to the server and a
- * full gzip/decompress pass on the client. Closing and reopening the same film used to pay that
+ * full gzip/decompress pass on the client, so closing and reopening the same film pays that
  * cost every time, which is perceived as a multi-second pause. The cache holds the complete film
  * for a handful of recently opened films; the editor still asks the server for the current
  * branch state immediately afterwards (the film panel sends its film selection on fill), so a

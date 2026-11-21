@@ -9,10 +9,8 @@ import net.fabricmc.api.Environment;
  * Cooperative recording and lock-picker labels, resolved through BBS' own
  * language table ({@code assets/bbs_together/assets/strings/*.json}).
  *
- * <p>These keys used to live in Minecraft's vanilla table
- * ({@code assets/bbs_together/lang/*.json}) so they stayed deterministic while
- * the addon's strings registration was being sorted out. They now sit in the
- * same BBS L10n table as every other editor string, which means they follow the
+ * <p>These keys must stay in the BBS L10n table, not in Minecraft's vanilla
+ * table ({@code assets/bbs_together/lang/*.json}): only the former follows the
  * language picked in BBS' settings instead of the vanilla {@code options.txt}
  * language. Server-sent {@code Text.translatable} messages stay on the vanilla
  * table because the server cannot resolve BBS L10n on the client's behalf.</p>

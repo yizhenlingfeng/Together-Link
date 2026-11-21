@@ -6,6 +6,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Payload codec used by the mod's crushers. Large payloads (a film workspace is tens of
@@ -15,6 +17,7 @@ import java.util.zip.GZIPOutputStream;
  */
 public final class PacketCompression
 {
+    private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/PacketCompression");
     private static final int FLAG_RAW = 0;
     private static final int FLAG_GZIP = 1;
     /** Smallest payload worth compressing; asset slices (by default 512 KB) stay raw. */
@@ -55,7 +58,7 @@ public final class PacketCompression
             }
             catch (IOException e)
             {
-                e.printStackTrace();
+                LOGGER.warn("e", e);
             }
         }
 
@@ -84,8 +87,7 @@ public final class PacketCompression
             }
             catch (IOException e)
             {
-                e.printStackTrace();
-
+                LOGGER.warn("e", e);
                 return new byte[0];
             }
         }

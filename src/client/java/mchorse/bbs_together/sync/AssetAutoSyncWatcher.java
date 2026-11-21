@@ -18,6 +18,8 @@ import net.fabricmc.api.Environment;
 
 import mchorse.bbs_mod.BBSMod;
 import mchorse.bbs_together.network.TogetherClientNetwork;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Auto sync (client side): watches the local assets folder and nudges the client network
@@ -27,6 +29,7 @@ import mchorse.bbs_together.network.TogetherClientNetwork;
  */
 @Environment(EnvType.CLIENT)
 public class AssetAutoSyncWatcher {
+    private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/AssetAutoSyncWatcher");
     /** Silence required after the last event before a sync pass fires (editors spam events). */
     private static final long QUIET_MS = 3000L;
     private static final AtomicBoolean started = new AtomicBoolean(false);
@@ -62,7 +65,7 @@ public class AssetAutoSyncWatcher {
             }
         }
         catch (Exception e) {
-            System.out.println("[BBS Assets] Asset watcher died: " + e);
+            LOGGER.warn("[BBS Assets] Asset watcher died: " + e);
         }
     }
 

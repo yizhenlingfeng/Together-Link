@@ -31,6 +31,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import mchorse.bbs_together.bbsop.BbsOpManager;
 import mchorse.bbs_together.network.TogetherServerNetwork;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Server-side "lock asset" store.
@@ -46,6 +48,7 @@ import mchorse.bbs_together.network.TogetherServerNetwork;
  */
 public final class AssetLockManager
 {
+    private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/AssetLockManager");
     private static final boolean CASE_INSENSITIVE = isCaseInsensitiveFileSystem();
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final ConcurrentHashMap<String, AssetLock> locks = new ConcurrentHashMap<>();
@@ -515,7 +518,7 @@ public final class AssetLockManager
         }
         catch (Exception e)
         {
-            System.err.println("[BBSTogether] Failed to load asset_locks.json: " + e);
+            LOGGER.warn("[BBSTogether] Failed to load asset_locks.json: " + e);
         }
     }
 
@@ -626,7 +629,7 @@ public final class AssetLockManager
         }
         catch (Exception e)
         {
-            System.err.println("[BBSTogether] Failed to save asset_locks.json: " + e);
+            LOGGER.warn("[BBSTogether] Failed to save asset_locks.json: " + e);
         }
     }
 
