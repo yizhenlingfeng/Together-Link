@@ -545,6 +545,27 @@ public class TogetherClientNetwork {
         TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_FILM_SELECTIONS, (client, handler, buf, resp) -> TogetherClientNetwork.registerChunked(buf, b -> TogetherClientNetwork.handleFilmSelectionsPacket(client, b)));
         TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_REPLAY_SELECTIONS, (client, handler, buf, resp) -> TogetherClientNetwork.registerChunked(buf, b -> TogetherClientNetwork.handleReplaySelectionsPacket(client, b)));
         TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_REPLAY_FORM_LOCKS, (client, handler, buf, resp) -> TogetherClientNetwork.registerChunked(buf, b -> TogetherClientNetwork.handleReplayFormLocksPacket(client, b)));
+        TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_TOGGLE_RECORDING, (client, handler, buf, resp) -> TogetherClientNetwork.handleToggleRecordingPacket(client, buf));
+        TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_ASSET_MANIFEST, (client, handler, buf, resp) -> TogetherClientNetwork.handleAssetManifestPacket(client, buf));
+        TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_ASSETS_CHANGED, (client, handler, buf, resp) -> TogetherClientNetwork.handleAssetsChangedPacket(client, buf));
+        TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_ASSET_FILE, (client, handler, buf, resp) -> TogetherClientNetwork.handleAssetFilePacket(client, buf));
+        TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_ASSET_UPLOAD_ACK, (client, handler, buf, resp) -> TogetherClientNetwork.crusher.receive(buf, (bytes, packetByteBuf) -> TogetherClientNetwork.handleAssetUploadAck(packetByteBuf)));
+        TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_ASSET_INVENTORY_ACK, (client, handler, buf, resp) -> TogetherClientNetwork.crusher.receive(buf, (bytes, packetByteBuf) -> TogetherClientNetwork.handleInventoryAck(packetByteBuf)));
+        TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_ASSET_REJECTED, (client, handler, buf, resp) -> TogetherClientNetwork.crusher.receive(buf, (bytes, packetByteBuf) -> TogetherClientNetwork.handleAssetRejected(packetByteBuf)));
+        TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_ASSET_HINT, (client, handler, buf, resp) -> TogetherClientNetwork.handleAssetHintPacket(client, buf));
+        TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_FILM_SCREENS, (client, handler, buf, resp) -> TogetherClientNetwork.registerChunked(buf, b -> TogetherClientNetwork.handleFilmScreensPacket(client, b)));
+        TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_FILM_BRANCH_STATE, (client, handler, buf, resp) -> TogetherClientNetwork.handleFilmBranchStatePacket(client, buf));
+        TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_FILM_BRANCH, (client, handler, buf, resp) ->
+        {
+            String filmId = buf.readString();
+            String branch = buf.readString(FilmCommit.MAX_BRANCH * 2);
+
+            client.execute(() ->
+            {
+                TogetherClientNetwork.setFilmBranch(filmId, branch);
+                TogetherClientNetwork.updateCachedFilmBranch(filmId, branch);
+            });
+        });
         TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_FILM_SAVED_SYNC, (client, handler, buf, resp) -> TogetherClientNetwork.handleFilmSavedSyncPacket(client, buf));
         TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_FILM_DATA_SYNC, (client, handler, buf, resp) -> TogetherClientNetwork.crusher.receive(buf, (bytes, packetByteBuf) -> TogetherClientNetwork.handleFilmDataSyncPacket(client, (byte[])bytes, packetByteBuf)));
         TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_UNDO_REJECTED, (client, handler, buf, resp) -> TogetherClientNetwork.crusher.receive(buf, (bytes, packetByteBuf) -> TogetherClientNetwork.handleUndoRejectedPacket(client, (byte[])bytes)));
