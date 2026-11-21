@@ -67,6 +67,7 @@ import mchorse.bbs_mod.utils.keyframes.KeyframeChannel;
 
 import mchorse.bbs_mod.utils.clips.Clip;
 import mchorse.bbs_together.ReplayMerge;
+import mchorse.bbs_together.ReplayStructureRecovery;
 import mchorse.bbs_together.FilmSnapshotServer;
 import mchorse.bbs_together.TogetherSettings;
 import mchorse.bbs_together.bbsop.BbsOpDomain;
@@ -110,6 +111,7 @@ public class TogetherServerNetwork {
     public static final Identifier CLIENT_PLAYER_COLORS = Identifier.of("bbs_together", "c_player_colors");
     public static final Identifier CLIENT_CURSOR_POSITIONS = Identifier.of("bbs_together", "c_cursor_positions");
     public static final Identifier CLIENT_FILM_SELECTIONS = Identifier.of("bbs_together", "c_film_selections");
+    public static final Identifier CLIENT_REPLAY_STRUCTURE = Identifier.of("bbs_together", "c_replay_structure_fix1615");
     public static final Identifier CLIENT_REPLAY_SELECTIONS = Identifier.of("bbs_together", "c_replay_selections");
     public static final Identifier CLIENT_REPLAY_FORM_LOCKS = Identifier.of("bbs_together", "c_replay_form_locks");
     public static final Identifier CLIENT_REPLAY_SWAP = Identifier.of("bbs_together", "c_replay_swap");
@@ -515,6 +517,7 @@ public class TogetherServerNetwork {
     }
 
     public static void setup() {
+        TogetherServerNetwork.registerReplayStructureChannels();
         TogetherServerNetworking.preRegister();
         TogetherServerNetworking.register((Identifier)SERVER_PLAYER_COLOR, (server, player, handler, buf, resp) -> TogetherServerNetwork.handlePlayerColor(server, player, buf));
         TogetherServerNetworking.register((Identifier)SERVER_CURSOR_POSITION, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleCursorPosition(server, player, buf));
@@ -4290,4 +4293,144 @@ public class TogetherServerNetwork {
             this.expected = expected;
         }
     }
+
+    /*
+     * Replay structure sync
+     *
+     * Adding, removing or duplicating a replay changes the list length, which no per-replay
+     * delta can express, so the whole replay list travels once and every client that has the
+     * film open rebuilds it in place. The metadata tells each side how to remap the replay
+     * index it had selected; without it a client would keep pointing at an unrelated replay.
+     */
+
+    private static void registerReplayStructureChannels() {
+        TogetherServerNetworking.register(
+            ReplayStructureRecovery.getServerReplayStructureChannel(),
+            (server, player, handler, buf, sender) -> {
+                ReplayStructureRecovery.Structure structure = ReplayStructureRecovery.readMetadata(buf);
+                byte[] payload = new byte[buf.readableBytes()];
+
+                buf.readBytes(payload);
+
+                server.execute(() -> TogetherServerNetwork.applyReplayStructure(server, player, structure, payload));
+            }
+        );
+
+        TogetherServerNetworking.register(
+            ReplayStructureRecovery.getClientReplayStructureChannel(),
+            (server, player, handler, buf, sender) -> {
+                ReplayStructureRecovery.Structure structure = ReplayStructureRecovery.readMetadata(buf);
+
+                server.execute(() -> {
+                    TogetherServerNetwork.remapReplaySelections(player.getUuid(), structure, -1);
+                    TogetherServerNetwork.broadcastReplaySelections(server, structure.filmId());
+                });
+            }
+        );
+    }
+
+    /**
+     * Applies a structural replay change coming from {@code sender}, then tells everyone else
+     * with the film open. The payload is only trusted after its length matches the promise: a
+     * list that arrives short would otherwise empty the film.
+     */
+    private static void applyReplayStructure(MinecraftServer server, ServerPlayerEntity sender, ReplayStructureRecovery.Structure structure, byte[] payload) {
+        if (sender == null || structure == null || structure.filmId().isEmpty()) {
+            return;
+        }
+
+        BaseType data = DataStorageUtils.readFromBytes(payload);
+
+        if (!ReplayStructureRecovery.isUsableStructure(structure, data)) {
+            LOGGER.warn("[BBSTogether] Dropped replay structure film=" + structure.filmId()
+                + " player=" + sender.getUuid()
+                + " old=" + structure.oldSize() + " new=" + structure.newSize()
+                + " payload=" + (data != null && data.isList() ? data.asList().size() : "not-a-list"));
+            return;
+        }
+
+        Film film = (Film) BBSMod.getFilms().load(structure.filmId());
+
+        if (film == null) {
+            return;
+        }
+
+        int localSize = film.replays.getList().size();
+
+        try {
+            if (localSize == structure.oldSize()) {
+                ReplayStructureRecovery.applyMappedReplayStructure(film, structure, data);
+            }
+            else {
+                film.replays.fromData(data);
+            }
+        }
+        catch (Throwable throwable) {
+            LOGGER.warn("[BBSTogether] Failed to apply replay structure film=" + structure.filmId()
+                + " old=" + structure.oldSize() + " new=" + structure.newSize()
+                + " server=" + localSize, throwable);
+            return;
+        }
+
+        BBSMod.getFilms().save(structure.filmId(), film.toData().asMap());
+
+        TogetherServerNetwork.remapReplaySelections(sender.getUuid(), structure, localSize);
+        TogetherServerNetwork.broadcastReplayStructure(server, sender, structure, film);
+
+        TogetherServerNetwork.broadcastReplaySelections(server, structure.filmId());
+    }
+
+    /** Hands the new replay list to everyone but {@code sender}, who already applied it. */
+    private static void broadcastReplayStructure(MinecraftServer server, ServerPlayerEntity sender, ReplayStructureRecovery.Structure structure, Film film) {
+        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+            if (player == sender) {
+                continue;
+            }
+
+            PacketByteBuf buf = PacketByteBufs.create();
+
+            buf.writeUuid(sender.getUuid());
+            ReplayStructureRecovery.writeMetadata(buf, structure);
+
+            for (Replay replay : film.replays.getList()) {
+                buf.writeString(replay.getId());
+            }
+
+            TogetherServerNetwork.sendChunked(player, CLIENT_REPLAY_STRUCTURE, buf);
+        }
+    }
+
+    /**
+     * Repoints every player's selected replay at the same replay they had before the change.
+     * Players who are not looking at this film are left alone; their selection is remapped
+     * when they open it again.
+     */
+    private static void remapReplaySelections(UUID sender, ReplayStructureRecovery.Structure structure, int localSize) {
+        synchronized (playerReplaySelections) {
+            for (Map.Entry<UUID, Integer> entry : new ArrayList<>(playerReplaySelections.entrySet())) {
+                UUID playerId = entry.getKey();
+
+                if (!structure.filmId().equals(playerEditingFilm.get(playerId))) {
+                    continue;
+                }
+
+                int remapped = playerId.equals(sender)
+                    ? ReplayStructureRecovery.clampIndex(structure.selectedIndex(), structure.newSize())
+                    : (localSize == structure.oldSize()
+                        ? ReplayStructureRecovery.remapIndex(entry.getValue(), structure.oldToNew(), structure.newSize())
+                        : ReplayStructureRecovery.clampIndex(entry.getValue(), structure.newSize()));
+
+                playerReplaySelections.remove(playerId);
+
+                if (remapped >= 0) {
+                    playerReplaySelections.put(playerId, remapped);
+                }
+            }
+
+            if (!playerReplaySelections.containsKey(sender) && structure.selectedIndex() >= 0) {
+                playerReplaySelections.put(sender, ReplayStructureRecovery.clampIndex(structure.selectedIndex(), structure.newSize()));
+            }
+        }
+    }
+
 }

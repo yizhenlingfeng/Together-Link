@@ -83,6 +83,7 @@ import mchorse.bbs_together.FilmSnapshotClient;
 import mchorse.bbs_together.ReplayBackupSlots;
 import mchorse.bbs_together.ReplayIndexes;
 import mchorse.bbs_together.ReplayStructureRecovery;
+import mchorse.bbs_together.mixin.UIReplayListMixin;
 import mchorse.bbs_together.TogetherSettings;
 import mchorse.bbs_together.commits.FilmCommit;
 import mchorse.bbs_together.locks.AssetLock;
@@ -125,6 +126,8 @@ public class TogetherClientNetwork {
     public static final ConcurrentHashMap<UUID, CursorPosition> playerCursors = new ConcurrentHashMap();
     public static final ConcurrentHashMap<UUID, String> filmSelections = new ConcurrentHashMap();
     public static final ConcurrentHashMap<String, Map<Integer, List<UUID>>> replaySelections = new ConcurrentHashMap();
+    /** Films whose remote structural change is being applied right now; guards re-entry. */
+    private static final ConcurrentHashMap<String, Boolean> STRUCTURE_APPLYING = new ConcurrentHashMap<>();
     public static final ConcurrentHashMap<String, Map<Integer, UUID>> replayFormLocks = new ConcurrentHashMap();
     public static final ConcurrentHashMap<UUID, String> playersInFilmScreen = new ConcurrentHashMap();
     /** Film id -> branch this client currently holds for it (server-driven). */
@@ -598,7 +601,199 @@ public class TogetherClientNetwork {
         TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_HELLO, (client, handler, buf, resp) -> TogetherClientNetwork.handleHelloPacket(client, buf));
         TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_SERVER_LIMITS, (client, handler, buf, resp) -> TogetherClientNetwork.handleServerLimitsPacket(client, buf));
         FilmSnapshotClient.registerReceivers();
-        ReplayStructureRecovery.registerClientReceiver();
+        TogetherClientNetwork.registerReplayStructureReceiver();
+    }
+
+    /*
+     * Structural replay sync
+     *
+     * The server sends the whole replay list whenever someone adds, removes, duplicates or
+     * pastes a replay. Local structural edits go out through UIReplayListMixin, which owns the
+     * list itself; this side only applies what arrives.
+     */
+
+    private static void registerReplayStructureReceiver() {
+        TogetherClientNetworking.register(ReplayStructureRecovery.getClientReplayStructureChannel(),
+            (client, handler, buf, sender) -> {
+                UUID source = buf.readUuid();
+                ReplayStructureRecovery.Structure structure = ReplayStructureRecovery.readMetadata(buf);
+                byte[] payload = new byte[buf.readableBytes()];
+
+                buf.readBytes(payload);
+
+                client.execute(() -> TogetherClientNetwork.applyReplayStructure(source, structure, payload));
+            });
+    }
+
+    /**
+     * Applies a structural change made by {@code source}. The applying flag keeps the edit from
+     * being reported back to the server as a local change, which would ping-pong the list.
+     */
+    private static void applyReplayStructure(UUID source, ReplayStructureRecovery.Structure structure, byte[] payload) {
+        BaseType data = DataStorageUtils.readFromBytes(payload);
+
+        if (!ReplayStructureRecovery.isUsableStructure(structure, data)) {
+            LOGGER.warn("[BBSTogether] Dropped remote replay structure film=" + structure.filmId()
+                + " old=" + structure.oldSize() + " new=" + structure.newSize()
+                + " payload=" + (data != null && data.isList() ? data.asList().size() : "not-a-list"));
+            return;
+        }
+
+        if (!STRUCTURE_APPLYING.putIfAbsent(structure.filmId(), Boolean.TRUE).equals(Boolean.TRUE)) {
+            return;
+        }
+
+        try {
+            TogetherClientNetwork.applyReplayStructureNow(source, structure, data);
+        }
+        finally {
+            STRUCTURE_APPLYING.remove(structure.filmId());
+        }
+    }
+
+    private static void applyReplayStructureNow(UUID source, ReplayStructureRecovery.Structure structure, BaseType data) {
+        UIDashboard dashboard = BBSModClient.getDashboardIfCreated();
+        UIFilmPanel panel = dashboard == null ? null : (UIFilmPanel) dashboard.getPanel(UIFilmPanel.class);
+
+        if (panel == null || panel.getData() == null || !structure.filmId().equals(((Film) panel.getData()).getId())) {
+            TogetherClientNetwork.saveHiddenFilmStructure(structure, data);
+            return;
+        }
+
+        Film film = (Film) panel.getData();
+        int localSize = film.replays.getList().size();
+        int selected = ReplayIndexes.currentReplayIndex(panel, film);
+        boolean sameSize = localSize == structure.oldSize();
+
+        RemoteSyncApplyDepth.beginRemoteSyncApply();
+
+        try {
+            try {
+                if (sameSize) {
+                    ReplayStructureRecovery.applyMappedReplayStructure(film, structure, data);
+                }
+                else {
+                    film.replays.fromData(data);
+                }
+            }
+            catch (Throwable throwable) {
+                LOGGER.warn("[BBSTogether] Failed to apply remote replay structure film=" + structure.filmId()
+                    + " old=" + structure.oldSize() + " new=" + structure.newSize()
+                    + " local=" + localSize, throwable);
+            }
+
+            List<Replay> replays = film.replays.getList();
+            int target = sameSize
+                ? ReplayStructureRecovery.remapIndex(selected, structure.oldToNew(), replays.size())
+                : ReplayStructureRecovery.clampIndex(selected, replays.size());
+
+            TogetherClientNetwork.remapClientSelections(structure, source);
+
+            if (panel.replayEditor.replaysList != null && panel.replayEditor.replaysList.replays != null) {
+                panel.replayEditor.replaysList.replays.refreshReplayList();
+                panel.replayEditor.replaysList.replays.update();
+            }
+
+            panel.getController().createEntities();
+
+            if (target < 0) {
+                panel.replayEditor.setReplay(null);
+            }
+            else {
+                Replay replay = replays.get(target);
+
+                TogetherClientNetwork.together_bindReplayKeepingCamera(panel.replayEditor, replay);
+                panel.replayEditor.updateChannelsList();
+
+                if (panel.replayEditor.replaysList != null && panel.replayEditor.replaysList.replays != null) {
+                    panel.replayEditor.replaysList.replays.scrollToReplay(replay);
+                }
+            }
+
+            TogetherClientNetwork.sendReplaySelection(structure.filmId(), target);
+        }
+        finally {
+            RemoteSyncApplyDepth.endRemoteSyncApply();
+        }
+    }
+
+    /** Applies the change to a film nobody is looking at right now, without any UI work. */
+    private static void saveHiddenFilmStructure(ReplayStructureRecovery.Structure structure, BaseType data) {
+        Film film = (Film) BBSMod.getFilms().load(structure.filmId());
+
+        if (film == null) {
+            return;
+        }
+
+        int localSize = film.replays.getList().size();
+
+        try {
+            if (localSize == structure.oldSize()) {
+                ReplayStructureRecovery.applyMappedReplayStructure(film, structure, data);
+            }
+            else {
+                film.replays.fromData(data);
+            }
+        }
+        catch (Throwable throwable) {
+            LOGGER.warn("[BBSTogether] Failed to apply replay structure film=" + structure.filmId()
+                + " old=" + structure.oldSize() + " new=" + structure.newSize()
+                + " stored=" + localSize, throwable);
+            return;
+        }
+
+        BBSMod.getFilms().save(structure.filmId(), film.toData().asMap());
+
+        try {
+            ContentType.FILMS.getRepository().save(structure.filmId(), film.toData().asMap());
+        }
+        catch (Exception exception) {
+            LOGGER.warn("[BBSTogether] Failed to save replay structure to the repository", exception);
+        }
+    }
+
+    /**
+     * Repoints the stored selections at the same replays they had before the change. The local
+     * player is moved to the selection the source reported, then de-duplicated so a single
+     * player never draws more than one head row.
+     */
+    private static void remapClientSelections(ReplayStructureRecovery.Structure structure, UUID source) {
+        Map<Integer, List<UUID>> selections = replaySelections.get(structure.filmId());
+        LinkedHashMap<Integer, List<UUID>> remapped = new LinkedHashMap<Integer, List<UUID>>();
+
+        if (selections != null) {
+            for (Map.Entry<Integer, List<UUID>> entry : selections.entrySet()) {
+                int target = ReplayStructureRecovery.remapIndex(entry.getKey(), structure.oldToNew(), structure.newSize());
+
+                if (target < 0) {
+                    continue;
+                }
+
+                List<UUID> players = remapped.computeIfAbsent(target, key -> new ArrayList<UUID>());
+
+                for (UUID player : entry.getValue()) {
+                    if (!players.contains(player)) {
+                        players.add(player);
+                    }
+                }
+            }
+        }
+
+        if (source != null) {
+            for (List<UUID> players : remapped.values()) {
+                players.remove(source);
+            }
+
+            remapped.values().removeIf(List::isEmpty);
+
+            int target = ReplayStructureRecovery.clampIndex(structure.selectedIndex(), structure.newSize());
+
+            if (target >= 0) {
+                remapped.computeIfAbsent(target, key -> new ArrayList<UUID>()).add(source);
+            }
+        }
+
+        replaySelections.put(structure.filmId(), remapped);
     }
 
     public static void reset() {
@@ -679,7 +874,7 @@ public class TogetherClientNetwork {
         CoopClient.reset();
         isBBSTogetherOnServer = false;
         FilmSnapshotClient.resetState();
-        ReplayStructureRecovery.resetClient();
+        STRUCTURE_APPLYING.clear();
     }
 
     public static void onJoin() {
@@ -4519,6 +4714,14 @@ public class TogetherClientNetwork {
             return;
         }
         if (oldReplays.size() == newReplays.size()) {
+            /* A full sync can replace every replay without changing the count, so the index is
+             * not the identity of anything here: report the new mapping instead of assuming the
+             * list kept its shape. */
+            int[] mapping = ReplayStructureRecovery.buildIdentityMapping(oldReplays, newReplays);
+
+            if (ReplayStructureRecovery.hasStructuralChange(mapping, oldReplays.size(), newReplays.size())) {
+                UIReplayListMixin.together_remapRemoteSelections(MinecraftClient.getInstance(), filmId, oldReplays.size(), newReplays.size(), mapping, -1);
+            }
             return;
         }
         Map<Integer, List<UUID>> selections = replaySelections.get(filmId);

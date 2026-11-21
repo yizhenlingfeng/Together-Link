@@ -13,6 +13,7 @@ import mchorse.bbs_mod.film.replays.Replay;
 import mchorse.bbs_mod.settings.values.core.ValueForm;
 import mchorse.bbs_mod.ui.film.UIFilmPanel;
 import mchorse.bbs_mod.ui.film.replays.ReplayListEntry;
+import mchorse.bbs_mod.network.ClientPacketCrusher;
 import mchorse.bbs_mod.ui.film.replays.UIReplayList;
 import mchorse.bbs_mod.ui.forms.UIFormPalette;
 import mchorse.bbs_mod.ui.framework.UIContext;
@@ -22,10 +23,17 @@ import mchorse.bbs_mod.ui.framework.elements.events.UIRemovedEvent;
 import mchorse.bbs_together.ReplayIndexes;
 import mchorse.bbs_together.ReplayStructureRecovery;
 import mchorse.bbs_together.bbsop.BbsOpClientState;
+import mchorse.bbs_together.network.CompressedClientPacketCrusher;
+import mchorse.bbs_together.network.TogetherClientNetworking;
 import mchorse.bbs_together.network.TogetherClientNetwork;
+import mchorse.bbs_together.RemoteSyncApplyDepth;
 import mchorse.bbs_together.ui.UIPlayerFaceRenderer;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.network.PacketByteBuf;
+import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
+import net.minecraft.network.PacketByteBuf;
 import org.joml.Vector3d;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -43,6 +51,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Environment(EnvType.CLIENT)
 @Mixin(value={UIReplayList.class}, remap=false)
 public class UIReplayListMixin {
+    /* Use Together's compressed crusher so 1.21.11 payload channels go through TogetherPayload
+     * instead of BBS' unregistered ServerNetwork.BufPayload. */
+    private static final ClientPacketCrusher CLIENT_CRUSHER = new CompressedClientPacketCrusher();
     private String together_lockFilmId = null;
     private int together_lockIndex = -1;
     private List<Replay> together_replaysBeforeStructureChange;
@@ -320,13 +331,65 @@ public class UIReplayListMixin {
     }
 
     private void together_captureReplayStructure() {
-        this.together_replaysBeforeStructureChange = ReplayStructureRecovery.capture((UIReplayList)(Object)this);
+        UIReplayList self = (UIReplayList) (Object) this;
+
+        this.together_replaysBeforeStructureChange = self.panel == null || self.panel.getData() == null
+            ? null
+            : new ArrayList<Replay>(((Film) self.panel.getData()).replays.getList());
     }
 
     private void together_sendReplayStructure() {
-        List<Replay> list = this.together_replaysBeforeStructureChange;
+        List<Replay> before = this.together_replaysBeforeStructureChange;
+
         this.together_replaysBeforeStructureChange = null;
-        ReplayStructureRecovery.sendIfChanged((UIReplayList)(Object)this, list);
+
+        UIReplayList self = (UIReplayList) (Object) this;
+
+        if (before == null || self.panel == null || self.panel.getData() == null) {
+            return;
+        }
+
+        Film film = (Film) self.panel.getData();
+        List<Replay> after = film.replays.getList();
+        int[] mapping = ReplayStructureRecovery.buildIdentityMapping(before, after);
+
+        if (!ReplayStructureRecovery.hasStructuralChange(mapping, before.size(), after.size())) {
+            return;
+        }
+
+        String filmId = film.getId();
+        MinecraftClient client = MinecraftClient.getInstance();
+
+        if (filmId == null || filmId.isEmpty() || client.player == null) {
+            return;
+        }
+
+        /* A remote-driven edit is already reaching the other side over the sync channel; echoing
+         * it back as a structure change would make the two sides fight over the list. */
+        if (!TogetherClientNetwork.isConnected() || RemoteSyncApplyDepth.isApplyingRemoteSync()) {
+            return;
+        }
+
+        int selected = ReplayIndexes.currentReplayIndex(self.panel, film);
+
+        CLIENT_CRUSHER.send(client.player, ReplayStructureRecovery.getServerReplayStructureChannel(), film.replays.toData(),
+            buf -> ReplayStructureRecovery.writeMetadata(buf, filmId, before.size(), after.size(), mapping, selected));
+        TogetherClientNetwork.sendReplaySelection(filmId, selected);
+    }
+
+    /**
+     * Reports which replay the remote player kept after a structural change this client applied
+     * locally. Without it their head stays on an index that now means a different replay.
+     */
+    public static void together_remapRemoteSelections(MinecraftClient client, String filmId, int oldSize, int newSize, int[] mapping, int selected) {
+        if (client == null || client.player == null || filmId == null || filmId.isEmpty()) {
+            return;
+        }
+
+        PacketByteBuf buf = PacketByteBufs.create();
+
+        ReplayStructureRecovery.writeMetadata(buf, filmId, oldSize, newSize, mapping, selected);
+        TogetherClientNetworking.send(ReplayStructureRecovery.getClientReplayStructureChannel(), buf);
     }
 }
 
