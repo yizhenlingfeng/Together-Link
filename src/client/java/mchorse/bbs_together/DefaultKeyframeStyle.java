@@ -1,7 +1,9 @@
 package mchorse.bbs_together;
 
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.UIKeyframeSheet;
+import mchorse.bbs_mod.utils.colors.Color;
 import mchorse.bbs_mod.utils.keyframes.Keyframe;
+import mchorse.bbs_mod.utils.keyframes.KeyframeStyle;
 import mchorse.bbs_together.TogetherSettings;
 
 public final class DefaultKeyframeStyle {
@@ -34,14 +36,31 @@ public final class DefaultKeyframeStyle {
         }
     }
 
+    /**
+     * Applies the configured default style to a freshly created keyframe. BBS stores shape and
+     * colour on {@link KeyframeStyle} (Keyframe#getStyle), not on the keyframe itself, so the style
+     * has to be written through that object.
+     */
     public static void applyDefaults(Keyframe<?> keyframe) {
         if (keyframe == null) {
             return;
         }
+
+        KeyframeStyle style = keyframe.getStyle();
+
+        if (style != null) {
+            style.setShape(TogetherSettings.getDefaultKeyframeShape());
+
+            Color color = TogetherSettings.getDefaultKeyframeColor();
+
+            if (color != null) {
+                style.setColor(color);
+            }
+        }
+
         if (TogetherSettings.shouldApplyDefaultKeyframeInterpolation()) {
             keyframe.getInterpolation().setInterp(TogetherSettings.getDefaultKeyframeInterpolation());
         }
-        // BBS 2.6 removed Keyframe.setColor; color defaults handled by UI layer
     }
 }
 

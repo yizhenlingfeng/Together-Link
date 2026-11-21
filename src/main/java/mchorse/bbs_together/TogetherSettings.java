@@ -8,6 +8,8 @@ import mchorse.bbs_mod.settings.values.numeric.ValueBoolean;
 import mchorse.bbs_mod.settings.values.numeric.ValueInt;
 import mchorse.bbs_mod.utils.interps.IInterp;
 import mchorse.bbs_mod.utils.interps.Interpolations;
+import mchorse.bbs_mod.utils.colors.Color;
+import mchorse.bbs_mod.utils.colors.Colors;
 import mchorse.bbs_mod.utils.keyframes.KeyframeShape;
 import mchorse.bbs_together.values.ValueKeyframeInterpolation;
 import mchorse.bbs_together.values.ValueKeyframeShape;
@@ -163,8 +165,19 @@ public class TogetherSettings {
         return defaultKeyframeColorEnabled != null && (Boolean)defaultKeyframeColorEnabled.get() != false;
     }
 
-    public static int getDefaultKeyframeColor() {
-        return defaultKeyframeColor == null ? -1 : (Integer)defaultKeyframeColor.get();
+    /**
+     * The colour to stamp on a new keyframe, or {@code null} when the colour default is off or
+     * unset, in which case the keyframe keeps whatever BBS gave it.
+     */
+    public static Color getDefaultKeyframeColor() {
+        if (!TogetherSettings.shouldApplyDefaultKeyframeColor() || defaultKeyframeColor == null) {
+            return null;
+        }
+
+        int value = (Integer)defaultKeyframeColor.get();
+
+        /* The settings value is a plain RGB int, so give it an opaque alpha. */
+        return value == -1 ? null : Color.rgba(value | Colors.A100);
     }
 
     public static boolean shouldEditLockClips() {
