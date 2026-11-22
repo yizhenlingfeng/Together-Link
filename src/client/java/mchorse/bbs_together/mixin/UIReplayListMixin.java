@@ -20,20 +20,16 @@ import mchorse.bbs_mod.ui.framework.UIContext;
 import mchorse.bbs_mod.ui.framework.elements.IUIElement;
 import mchorse.bbs_mod.ui.framework.elements.UIElement;
 import mchorse.bbs_mod.ui.framework.elements.events.UIRemovedEvent;
+import mchorse.bbs_together.RemoteSyncApplyDepth;
 import mchorse.bbs_together.ReplayIndexes;
 import mchorse.bbs_together.ReplayStructureRecovery;
 import mchorse.bbs_together.bbsop.BbsOpClientState;
 import mchorse.bbs_together.network.CompressedClientPacketCrusher;
-import mchorse.bbs_together.network.TogetherClientNetworking;
 import mchorse.bbs_together.network.TogetherClientNetwork;
-import mchorse.bbs_together.RemoteSyncApplyDepth;
 import mchorse.bbs_together.ui.UIPlayerFaceRenderer;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.network.PacketByteBuf;
-import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
-import net.minecraft.network.PacketByteBuf;
 import org.joml.Vector3d;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -377,22 +373,5 @@ public class UIReplayListMixin {
         TogetherClientNetwork.sendReplaySelection(filmId, selected);
     }
 
-    /**
-     * Reports which replay the remote player kept after a structural change this client applied
-     * locally. Without it their head stays on an index that now means a different replay.
-     *
-     * <p>Lives here as a private static because Mixin refuses any non-private static member in a
-     * mixin class; the callers in {@link TogetherClientNetwork} reach it through an accessor.</p>
-     */
-    private static void together_remapRemoteSelections(MinecraftClient client, String filmId, int oldSize, int newSize, int[] mapping, int selected) {
-        if (client == null || client.player == null || filmId == null || filmId.isEmpty()) {
-            return;
-        }
-
-        PacketByteBuf buf = PacketByteBufs.create();
-
-        ReplayStructureRecovery.writeMetadata(buf, filmId, oldSize, newSize, mapping, selected);
-        TogetherClientNetworking.send(ReplayStructureRecovery.getClientReplayStructureChannel(), buf);
-    }
 }
 
