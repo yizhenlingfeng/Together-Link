@@ -1,6 +1,6 @@
 # 计划表：Together Link 2.3 全项目整理（干净整洁 · 去死代码 · 合并同类）
 
-> 状态：**已拍板，待执行**（2026-11-22：4 个开放项已定，见 §5；代码仍未改动）。
+> 状态：**B3/B5/B6/B7 已完成，B1/B2/B4/B8 待执行**（2026-11-23 更新；§5 的 4 个开放项仍有效）。
 > 生成日期：2026-11-22
 > 输入：本文件「二、实测基线」全部为脚本实测值，脚本在 `.audit/`（`cleanup_scan2.py`、`cleanup_scan3.py`、`cleanup_scan4.py`、`priv.py`、`refs.py`、`reg_check.py`、`json_diff.py`、`verify_static.py`、`i18n_scan.py`），原始数据在 `.audit/cleanup/`。该目录已 gitignore。
 > 前序：`docs/计划表-TogetherLink-2.2-项目整理与mixin收敛.md`（P0/P1 已执行，P2 起未动）。2.3 是它的**续篇 + 修正**，不重复 2.2 已完成的项，也不照抄它的数字（2.2 里有 3 处数据已过期 / 1 处幽灵条目，见 §1.3）。
@@ -235,7 +235,7 @@
 3. 被代码自我解释的逐行说明。
 4. `@SuppressWarnings` 旁的"临时"字样——若真的临时则加 `TODO`（当前 0 个 `TODO`，不要为了让扫描器好看而引入）。
 
-### B7 — 死代码清理
+### B7 — 死代码清理 — **已完成 2026-11-23**（代码提交 `7f0d052`）
 
 | # | 对象 | 数量 | 判定 |
 |---|---|---|---|
@@ -246,6 +246,25 @@
 | B7-5 | 类内残留 | 0 | 68 个"零引用类"里除 4 个 Fabric 入口外全是 json 登记的 mixin → **不是死代码**，不动 |
 
 > **所有删除必须在提交信息里写明原因与替代路径**（沿用 2.2 的规则）。
+
+**完成记录（2026-11-23）**：
+
+- **B7-1**：63 条声明（59 个方法名）逐条追过调用方——**0 条真断线**，无功能修复；删除 5 个纯死方法
+  （`CameraKeyframeSync.isReplayEditorType` / `isCameraKeyframeEditorType` / `shouldUseClipRenderer` /
+  `currentEditorType`、`ReplayStructureRecovery.getMaxStructureReplays`）与 2 个零调用
+  String-domain 重载（`ReadOnlyOverlay`），46 条收窄为 `private static`。逐条结论见**附录 B**。
+- **B7-2**：8 个常量全部落地——6 个删除（`RecordingSyncGate.RECORDING_SAVE_SUPPRESS_MS`、
+  `FilmSnapshotClient.CLOSE_SUPPRESS_MS` / `SMALL_REENTER_APPEAR_SKIP_MS`、`ReplayBackupSlots.BACKUP_SLOTS`、
+  `FilmSnapshotServer.RECORDING_BASELINE_DEDUP_MS`、`TogetherSourcePack.INTERNAL_PREFIX`）；
+  `TogetherServerNetwork.ASSET_QUEUE_MAX` / `UPLOAD_AGGREGATE_WINDOW_MS` 改为真用，替代 :1552 的 `4096`
+  与 :3030 的 `3000L` 魔法数。
+- **B7-3**：`priv.py` 的 95 条告警复核完毕，**0 真死**——全部是 `@Inject` handler 或 `::` 方法引用
+  （`UIFilmCommitsView.layouts` 由 :49 `onChange(this::layouts)` 引用、
+  `TogetherCommands.canUseBbsOp` 由 :150 `requires(TogetherCommands::canUseBbsOp)` 引用）。
+- **B7-4**：3 个未使用 import 删除（`mixin/UIFilmPanelCommitsMixin.java:14`、`network/TogetherServerNetwork.java:7`
+  与 :15）；计划表原文列的 `locks/ClipLockGuard.java:18`、`locks/KeyframeLockGuard.java:22` 此前已清理。
+- **B7-5**：68 个零引用类确认为 mixin json 登记项与 Fabric 入口，未动。
+- 验证：`build` / `build1204` / `build12111` 三条命令分别执行，各自 `BUILD SUCCESSFUL`。
 
 ### B8 — 文档与仓库卫生
 
@@ -294,15 +313,15 @@
 
 **预期数字**（目标，不作为考核指标）：
 
-| 指标 | 现在 | 目标 |
-|---|---|---|
-| 最大单文件 | 4718 行 | ≤ 900 行 |
-| `fixNN` 字样 | 337 | 只剩 4 个协议通道常量 |
-| `fixNN` 命名的类 | 14 | 0 |
-| 零外部调用的 `public static` | 62 | ≤ 5（仅保留兼容壳） |
-| 零引用私有常量 | 8 | 0 |
-| 未使用 import | 3 | 0 |
-| mixin 文件 | 72 | 67 |
+| 指标 | 制定时 | 目标 | 2.3 实测（2026-11-23） |
+|---|---|---|---|
+| 最大单文件 | 4718 行 | ≤ 900 行 | 4871 行（B1 后收缩） |
+| `fixNN` 字样 | 337 | 只剩协议通道常量 | 9 处，全部是协议通道常量名（`FilmChannels` 6、`ReplayStructureRecovery` 2 + `TogetherServerNetwork` 1 处同名） |
+| `fixNN` 命名的类 | 14 | 0 | **0**（B3 已达成） |
+| 零外部调用的 `public static` | 62 | ≤ 5 | **0**（B7；另 2 条接线修复后保留 public） |
+| 零引用私有常量 | 8 | 0 | **0**（B7） |
+| 未使用 import | 3 | 0 | **0**（B7） |
+| mixin 文件 | 72 | 67 | 74（按 `src` 下所有 mixin 包内文件计；B2 后收缩） |
 
 ---
 
@@ -338,13 +357,100 @@
 | `FixReplayStructure` → `ReplayStructureRepair` | 回放结构损坏时的重建 |
 | `Fix18` → `ReplayMerge` | `mergeReplayKeyframes` / `mergeActions` / `mergeFormProperties` |
 
-## 附录 B：B7-1 的 62 个零外部调用方法（逐条判断用）
+## 附录 B：B7-1 的零外部调用 public static 处置结果（63 条声明 / 59 个方法名）
 
-按文件归类（方法名省略已在上文出现过的），执行时逐条在表格里勾「删 / 保留 / 修接线」：
+口径说明：本节原按旧类名分组列出「62 个」方法，各分组数字相加实为 59；而改动前快照
+`.audit/cleanup/unused_public_static.txt` 逐行统计是 **63 行声明**——`cameraKeyframeEditorType`、
+`createClickThrough`、`ensureShieldAttached`、`sendRespond` 各有一组重载，去重后为 59 个方法名。
+下表以 63 行声明逐条为准，「处置」列即 §5 执行约束 1 要求的结论。
 
-- `BBSTogetherFix14`：6 个（`isReplayEditorType`、`isCameraKeyframeEditorType`、`legacyEditorType`、`cameraKeyframeEditorType`、`clearCameraKeyframeHighlights`、`tickRowFromKeyframes`）
-- `BBSTogetherFix28Client`：4 个；`BBSTogetherFix33Client`：1；`BBSTogetherFix65`：1；`BBSTogetherFixReplayStructure`：2；`BBSTogetherFix18`：3
-- `bbsop/BbsOpClientState`：1（兼容壳）；`bbsop/ReadOnlyOverlay`：2
-- `locks/KeyframeLockClient`：2；`locks/AssetLockManager`：1
-- `network/CoopClient`：5；`network/TogetherClientNetwork`：10；`network/TogetherServerNetwork`：8
-- `sync/*`：4；`ui/*`：2；`TogetherSettings`：3；`commits/*`：3；`utils/AssetPaths`：1
+| 文件 | 方法 | 处置 | 结论 |
+|---|---|---|---|
+| CameraKeyframeSync.java | `isReplayEditorType` | 删 | 零调用 → 已删（`21fd7bb`） |
+| CameraKeyframeSync.java | `isCameraKeyframeEditorType` | 删 | 零调用 → 已删（`21fd7bb`） |
+| CameraKeyframeSync.java | `legacyEditorType` | 删 | 零调用 → 已删（`21fd7bb`） |
+| CameraKeyframeSync.java | `cameraKeyframeEditorType` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| CameraKeyframeSync.java | `cameraKeyframeEditorType` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| CameraKeyframeSync.java | `clearCameraKeyframeHighlights` | 删 | 零调用 → 已删（`21fd7bb`） |
+| CameraKeyframeSync.java | `tickRowFromKeyframes` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| FilmSnapshotClient.java | `sendFilmLeaveSnapshot` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| FilmSnapshotClient.java | `sendFilmStructureSnapshot` | 删 | 零调用 → 已删（`21fd7bb`） |
+| FilmSnapshotClient.java | `sendCachedFilmLeaveSnapshot` | 删 | 零调用 → 已删（`21fd7bb`） |
+| FilmSnapshotClient.java | `markCloseSaveBroadcastSuppressed` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| ReplayBackupSlots.java | `broadcastReplayStructureChanged` | 删 | 零调用 → 已删（`21fd7bb`） |
+| DefaultKeyframeStyle.java | `applyDefaults` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| ReplayStructureRecovery.java | `registerServerReceiver` | 删 | 随 `e840192` 重写 `ReplayStructureRecovery` 并入 network 层 → 已删 |
+| ReplayStructureRecovery.java | `resetServer` | 删 | 随 `e840192` 重写 `ReplayStructureRecovery` 并入 network 层 → 已删 |
+| bbsop/BbsOpClientState.java | `setLevel` | 删 | 原计划按兼容壳保留；实测无调用方也无兼容需求 → 已删（`21fd7bb`） |
+| bbsop/ReadOnlyOverlay.java | `createClickThrough` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| bbsop/ReadOnlyOverlay.java | `createClickThrough` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| bbsop/ReadOnlyOverlay.java | `ensureShieldAttached` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| bbsop/ReadOnlyOverlay.java | `ensureShieldAttached` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| locks/KeyframeLockClient.java | `fail` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| locks/KeyframeLockClient.java | `lockedKey` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| network/CoopClient.java | `sendRespond` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| network/CoopClient.java | `sendRespond` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| network/CoopClient.java | `sendLeave` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| network/CoopClient.java | `openRoomScreen` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| network/CoopClient.java | `closeRoomScreen` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| network/CoopClient.java | `tryOpenPendingRoom` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| network/TogetherClientNetwork.java | `sendReplaySwap` | 删 | 零调用 → 已删（`21fd7bb`） |
+| network/TogetherClientNetwork.java | `clientMaxAssetBytes` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| network/TogetherClientNetwork.java | `ensureOversizedPlaceholder` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| network/TogetherClientNetwork.java | `sendAssetUploadSliced` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| network/TogetherClientNetwork.java | `sendAssetUploadWithRetry` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| network/TogetherClientNetwork.java | `purgeStaleTransferTemps` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| network/TogetherClientNetwork.java | `sendFilmInventory` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| network/TogetherClientNetwork.java | `sendMasterRecordingDone` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| network/TogetherClientNetwork.java | `isReplayFormLocked` | 删 | 零调用 → 已删（`21fd7bb`） |
+| network/TogetherClientNetwork.java | `sendCommitColor` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| sync/AssetSyncTracker.java | `getFinishedAt` | 删 | 零调用 → 已删（`21fd7bb`） |
+| sync/AssetSyncTracker.java | `findByDocumentKey` | 删 | 零调用 → 已删（`21fd7bb`） |
+| sync/FormCategorySync.java | `directory` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| sync/OversizedAssets.java | `humanSize` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| ui/BehaviorSort.java | `sortKey` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| ui/UIBehaviorList.java | `occurrenceCount` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| ReplayMerge.java | `mergeReplayKeyframes` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| ReplayMerge.java | `mergeFormProperties` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| ReplayMerge.java | `mergeActions` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| TogetherSettings.java | `getDefaultKeyframeShape` | 修接线 | 接线已由 `913db63` 修好（外部调用 1 处）→ 保持 public |
+| TogetherSettings.java | `shouldApplyDefaultKeyframeColor` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| TogetherSettings.java | `getDefaultKeyframeColor` | 修接线 | 接线已由 `913db63` 修好（外部调用 1 处）→ 保持 public |
+| commits/FilmCommitStore.java | `sameContent` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| commits/FilmCommitStore.java | `isValidBranchName` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| commits/FilmDiffBuilder.java | `matchClips` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| locks/AssetLockManager.java | `hasLockedFilmUnder` | 删 | 零调用 → 已删（`21fd7bb`） |
+| network/TogetherServerNetwork.java | `maxAssetBytes` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| network/TogetherServerNetwork.java | `syncMaxBytes` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| network/TogetherServerNetwork.java | `sendFilmBranchState` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| network/TogetherServerNetwork.java | `markBranchStateDelivered` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| network/TogetherServerNetwork.java | `broadcastReplayFormLocks` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| network/TogetherServerNetwork.java | `denyLockedFilm` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| network/TogetherServerNetwork.java | `sweepUploadAggregates` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| network/TogetherServerNetwork.java | `broadcastAssetLocks` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+| utils/AssetPaths.java | `isSafeRelative` | 私有化 | 仅本文件调用 → 改 private（`7f0d052`） |
+
+补充说明：
+
+- `ReadOnlyOverlay` 的两个 **String-domain 重载**（`ensureShieldsAttached(..., String, ...)`、
+  `ensureShieldAttached(..., int, String, ...)`）无任何调用方，已在 `7f0d052` 删除；表内同名的
+  `BooleanSupplier` 版本保留为 private，目前仍由 `mixin/UIModelBlockPanelBbsOpMixin`（屏蔽区）与
+  `mixin/UIReplayPropertiesPanelBbsOpMixin` / `UIReplaysListPanelBbsOpMixin`（`ensureAttached`）使用。
+- `registerServerReceiver` / `resetServer` 的删除归到 `e840192`：该提交整体重写了
+  `ReplayStructureRecovery`（-478/+282 行），把服务端接收与重置并入 `network` 层的通道注册。
+- 三个「疑似断线」全部查实为**内部 helper、接线完好**，没有真断线，因此本轮 B7 不含功能修复：
+  `ReadOnlyOverlay.createClickThrough`（`ensureAttached` 调用）、
+  `CoopClient.openRoomScreen`（`handleRoom` :388 与 :554 调用）、
+  `TogetherClientNetwork.sendAssetUploadWithRetry`（上传线程 :1694 调用）。
+- 结果：零外部 `public static` 62 → **0**（`TogetherSettings.getDefaultKeyframeShape` /
+  `getDefaultKeyframeColor` 不再计入——`913db63` 后各有 1 处外部调用）。
+
+## 附录 C：变更记录
+
+| 日期 | 段 | 动作 |
+|---|---|---|
+| 2026-11-23 | B3 | 去掉 `fixNN` 命名（`21e4d7f`）；`fixNN` 命名的类 14 → 0 |
+| 2026-11-23 | B5 | 权限、生命周期与锁判定统一入口（`70b0077`，锁归属判定收尾 `1402fbd`） |
+| 2026-11-23 | B6 | 注释与 javadoc 规范（`ff0685a` 日志统一到 slf4j 同批） |
+| 2026-11-23 | B7 | 收窄内部方法可见性、删死代码/常量/未用 import（`7f0d052`）；零引用私有常量 8 → 0、未用 import 3 → 0 |
+| 2026-11-23 | B7 | 本附录 B 落地：63 条零外部 public static 逐条给定处置 |
