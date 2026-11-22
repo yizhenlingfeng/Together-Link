@@ -195,11 +195,16 @@
 
 **明确保留的注入**：`ModelBlockPickGuardMixin`（`doItemPick` 无原版事件）、`ValueGroupForeignAccessor`（**无 BBS 替代**，2.2 提到的 `VanillaAccess` 不存在）。
 
-### B5 — 合并重复实现（6 处）— **已完成 2026-11-23**（提交 `70b0077`）
+### B5 — 合并重复实现（6 处）— **已完成 2026-11-23**（提交 `70b0077`，锁归属判定整理于 `1402fbd` 之后一并收尾）
 
 > 与计划的偏差：B5-1 没有引入 `source` 接口（等级转成静态纯函数后接口只会多一层）；B5-3 只统一了
 > `locks` 两个数据类的编解码签名，`BehaviorEntry` / `PlayerRecord` / `FilmCommit` 的 `fromData`
 > 各自绑定不同的 BBS 基类字段，强行改成同一签名没有收益，未动。
+>
+> 收尾补一处：关键帧锁"哪条记录谁能解除"原先在客户端 `KeyframeLockClient.unlock()` / `KeyframeLockUi.canRelease()`
+> 与服务端 `KeyframeLockGuard` 各写一份，且服务端那份按"载荷里还有没有锁"整体放行，与"他人的锁不受影响"矛盾。
+> 现统一为 `locks/KeyframeLockData.mayRelease(boolean canManage, UUID playerId)`，服务端 `keepsLocks()` 改为逐条比对：
+> 载荷删掉某条记录时，只有该记录的创建者或等级 2 才放行。
 
 | # | 重复 | 现状 | 动作 | 风险 |
 |---|---|---|---|---|

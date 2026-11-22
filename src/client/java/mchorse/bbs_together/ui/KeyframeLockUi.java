@@ -130,6 +130,6 @@ public final class KeyframeLockUi
     /** Whether the lock record under the cursor may be released by the local player. */
     private static boolean canRelease(KeyframeLockClient.HitRecord hit)
     {
-        return hit != null && (hit.lock().isOwnedBy(AssetLockClient.self()) || AssetLockClient.canManage());
+        return hit != null && hit.lock().mayRelease(AssetLockClient.canManage(), AssetLockClient.self());
     }
 }

@@ -31,8 +31,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * from a sync path and compares only the locked slices of the incoming channel with
  * the branch working copy, so unrelated keyframe edits keep flowing.
  *
- * <p>Creating a lock needs level 1 (an editor), and removing one needs the record's owner or
- * level 2 — see {@link #mayManageLocks}. Full film saves keep the server's whole channel when
+ * <p>Creating a lock needs level 1 (an editor); removing a record needs its owner or level 2 —
+ * see {@link KeyframeLockData#mayRelease}. Full film saves keep the server's whole channel when
  * it has a lock, because a serialized replacement does not preserve object identity and could
  * move a locked key out of its range while leaving a modified copy behind.</p>
  */
@@ -143,10 +143,10 @@ public final class KeyframeLockGuard
      * removes locks. Adding a lock to an owner that has none, or rewriting the locks an existing
      * owner already holds, cannot take a lock away from anybody, and it is what an admin's lock
      * broadcast looks like; refusing it left the lock only on the client that created it, which
-     * showed up as "locking a clip sometimes does not stick, lock it a second time". Payloads that
-     * drop or clear the lock record stay refused unless the player manages locks. Once an owner has
-     * a lock, every owner snapshot must leave its child values unchanged, managers included;
-     * lock-only broadcasts carry no children.
+     * showed up as "locking a clip sometimes does not stick, lock it a second time". A payload
+     * that drops somebody else's record is refused — who may drop which record is decided per
+     * record in {@link #keepsLocks}. Once an owner has a lock, every owner snapshot must leave its
+     * child values unchanged, managers included; lock-only broadcasts carry no children.
      */
     private static boolean ownerPayload(ServerPlayerEntity player, ValueGroup owner, BaseType payload)
     {
@@ -155,7 +155,7 @@ public final class KeyframeLockGuard
         /* A keyframe lock only guards its own owner. An owner that holds none takes an ordinary
          * payload as it comes: whole-clip syncs carry no keyframe lock at all, and refusing them
          * here refused every clip lock and clip edit of a level-1 editor. */
-        if (!stored.isEmpty() && !keepsLocks(stored, payload) && !mayManageLocks(player, stored))
+        if (!stored.isEmpty() && !keepsLocks(player, stored, payload))
         {
             return deny(player);
         }
@@ -178,8 +178,13 @@ public final class KeyframeLockGuard
         return true;
     }
 
-    /** Whether {@code payload} still carries a lock for every range the owner holds right now. */
-    private static boolean keepsLocks(List<KeyframeLockData> stored, BaseType payload)
+    /**
+     * Whether {@code payload} is allowed to replace the owner's lock list. Every stored record has
+     * to survive unchanged; the player also has to be entitled to release the records the payload
+     * drops. Checking each record keeps two editors' locks apart: releasing one's own lock leaves
+     * somebody else's in place, while a payload that quietly drops the other one is refused.
+     */
+    private static boolean keepsLocks(ServerPlayerEntity player, List<KeyframeLockData> stored, BaseType payload)
     {
         List<KeyframeLockData> locks = KeyframeLockData.fromPayload(payload);
 
@@ -188,8 +193,17 @@ public final class KeyframeLockGuard
             return false;
         }
 
+        boolean canManage = BbsOpManager.canManage(player);
+
         for (KeyframeLockData lock : stored)
         {
+            boolean requested = requested(locks, lock.id());
+
+            if (!requested && !lock.mayRelease(canManage, player.getUuid()))
+            {
+                return false;
+            }
+
             for (KeyframeLockData.Range range : lock.ranges())
             {
                 if (!requested(locks, range))
@@ -200,6 +214,20 @@ public final class KeyframeLockGuard
         }
 
         return true;
+    }
+
+    /** Whether one of {@code locks} is the record with this id. */
+    private static boolean requested(List<KeyframeLockData> locks, String id)
+    {
+        for (KeyframeLockData lock : locks)
+        {
+            if (lock.id().equals(id))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static boolean requested(List<KeyframeLockData> locks, KeyframeLockData.Range range)
@@ -752,35 +780,6 @@ public final class KeyframeLockGuard
         {
             return -1;
         }
-    }
-
-    /**
-     * Who may change or remove a lock record. A level-2 admin always may; otherwise a
-     * level-1 editor may release the locks they created themselves, which is the whole
-     * point of storing the owner. Locks without an owner (worlds saved before the field
-     * existed) stay admin-only, so no record can be removed by whoever happens to pass by.
-     */
-    private static boolean mayManageLocks(ServerPlayerEntity player, List<KeyframeLockData> stored)
-    {
-        if (BbsOpManager.canManage(player))
-        {
-            return true;
-        }
-
-        if (!BbsOpManager.canOperateLocks(player))
-        {
-            return false;
-        }
-
-        for (KeyframeLockData lock : stored)
-        {
-            if (lock.isOwnedBy(player.getUuid()))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static boolean deny(ServerPlayerEntity player)

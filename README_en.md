@@ -70,7 +70,8 @@ Current version: **2.1.1**. Fabric API is required; licensed under MIT.
 | Lock clips when editing | A switch in the keyframes tab of the project settings (off by default). With it on, opening a clip's keyframe editor locks that clip to you, and closing the editor releases it, removing only this automatic lock while manual locks stay. While locked, you and the players editing the same clip at the same time keep editing, including those who join later; everyone else can neither open its keyframe editor nor change it on the timeline |
 | Keyframe locks | The lock icon in the keyframe editor's context menu freezes a selected keyframe range at once, across several tracks, in replay tracks and camera clips alike; players of level 1 and above see an open lock used to add or remove locks, while everyone else sees a closed, inactive one |
 | Keyframe lock sync | Locks live in the namespaced key of the replay or camera clip they belong to, are broadcast as soon as one is added or removed, and are written to the server copy; the server merges them per range, so an older snapshot cannot wipe a lock someone just added |
-| Keyframe lock enforcement | Locked content is read-only for everyone. Level-2 managers can only add or remove locks and must unlock before editing; undo outside the lock still works, while edits touching a lock are refused and restored |
+| Keyframe lock enforcement | Locked content is read-only for everyone; creating a lock needs level 1 and releasing one record needs its creator or level 2, so two editors' locks stay independent. The server re-checks incremental syncs, whole-film saves, and undos per range, and refuses an undo that touches locked content |
+| Keyframe lock ownership | Each lock record stores its creator with the film. The creator releases it with "Release my keyframe lock" and level 2 may release any record; a record made by someone else gets its own menu row that explains the refusal and does nothing. Records saved before this release carry no creator and count as somebody else's |
 
 ### Asset synchronization
 
@@ -110,8 +111,8 @@ Current version: **2.1.1**. Fabric API is required; licensed under MIT.
 | 2 | Admin | Edit everything; manage player levels, feature domains, and asset locks |
 
 - The integrated server in single-player/LAN worlds automatically grants the host level 2.
-- Dedicated servers no longer automatically make the first player to join an admin; on the first start, run `/bbsop <player> 2` from the console.
-- Level 1 and above can create, change, and remove asset, clip, and keyframe locks; only level 2 can always bypass a lock and keep editing. A lock's creator is subject to the lock as well after being demoted.
+- Dedicated servers no longer automatically make the first player to join an admin; on the first start, run `/bbsop <player> 2` from the console. A server OP can also grant BBS admin (level 2) to other players from the player list.
+- Level 1 and above can create, change, and remove asset and clip locks; creating a keyframe lock needs level 1, and releasing one needs its creator or level 2. Only level 2 can always bypass a lock and keep editing. A lock's creator is subject to the lock as well after being demoted.
 
 ## Server commands
 
@@ -205,8 +206,11 @@ Build tooling pins Loom to `1.15.5` to avoid build differences caused by snapsho
 | `src/main/java/.../locks` | Asset locks, clip locks, keyframe locks, deletion tombstones, persistence |
 | `src/main/java/.../network` | Server networking, asset sync, film write policy, crusher |
 | `src/main/java/.../commits` | Commit graph, branch working copies, diffs, atomic writes |
-| `src/main/java/.../bbsop` | Permission levels and feature domains |
+| `src/main/java/.../bbsop` | Permission levels and feature domains; `BbsOpPermission` holds the level checks |
 | `src/main/java/.../behaviors` | Behavior log |
+| `src/main/java/.../utils` | Atomic JSON IO (`AtomicJson`) and file hashing (`FileHashes`) |
+| `src/main/java/.../duck` | Interfaces shared across mixins (e.g. `ValueGroupForeign`) |
+| `src/main/java/.../ServerLifecycle.java` | Server lifecycle hooks; `BBSTogetherMod` registers every store through it |
 | `src/client/java/.../sync` | Bottom-left sync status widget, shared form categories |
 | `src/client/java/.../mixin` | Client UI and sync hooks |
 | `src/main/resources/bbs-together.mixins.json` | Common mixin config |
@@ -218,10 +222,17 @@ Build tooling pins Loom to `1.15.5` to avoid build differences caused by snapsho
 
 #### Fixed
 
+- A keyframe lock could only be released by the server owner. Lock records did not store a creator, so the server treated removing a lock as a level-2 operation and a level-1 editor's release was reverted, which looked like the lock flashing back. Records now store their creator with the film: the creator can release their own, level 2 can release any, and other players' locks stay untouched because the server no longer lets one release clear a whole payload. Records saved before this release carry no creator and remain level-2 only. The menu now separates "Release my keyframe lock" from a lock made by somebody else.
 - In the replay editor, another player's cursor sometimes appeared twice and on the wrong track. The same cursor-sync path was attached twice to the film panel's render hook: the older copy sent the position using the UIClips and keyframe-editor coordinates and rounded the row to whole layers, while the newer copy converted the row to a whole-track index and sent it again. Positions are merged per player UUID, so the two differently rounded targets overwrote each other every frame; the interpolated head jittered, jumped to the wrong row, and the old path also drew its own arrow. Cursor sending and drawing now go through a single path that always uses the whole-track index, and remote-cursor rendering skips the local player so your own arrow is not painted a second time as someone else's pointer.
 - The keyframe lock mask was drawn on neighbouring tracks with the wrong width, especially after collapsing or expanding a section. There were two causes:
   - The mask's row position used a sheet's visible index where an index-based lookup was expected. A collapsed section and its header each take a row, so indices and rows drift apart and the mask lands on the neighbouring tracks. The mask now reads the same row cache the keyframes themselves are drawn with, and visibility is decided from that cache, so collapsed rows are no longer treated as visible and boxed.
   - The mask matched locks by sheet id, but a replay sheet's id is generated with the replay and a duplicated or pasted replay gets a new one, while a lock stores the channel id it was created on. After a dupe the two never matched, so the mask's width and covered tracks broke. Matching now uses the channel id for both drawing and click hit-testing.
+
+#### Improved
+
+- Permissions, lifecycle, and lock checks now go through single entry points: level checks live in `BbsOpPermission`, the four persistent stores implement one `ServerLifecycle` that `BBSTogetherMod` registers, asset and clip locks share `AssetLockMode.allows()`, lock records are read and written by one `LockCodec`, JSON is written by `AtomicJson` (temp file plus atomic replace), and file SHA-1 comes from `FileHashes`. Behaviour and save formats are unchanged.
+- A server OP can grant BBS admin (level 2) to other players from the player list, so a dedicated server no longer needs a manual `/bbsop`.
+- Source comments keep only what explains *why*; issue numbers and phase markers are gone.
 
 #### Verified
 
@@ -229,7 +240,7 @@ Build tooling pins Loom to `1.15.5` to avoid build differences caused by snapsho
 
 #### Compatibility
 
-- Client-side behaviour only; the server does not need updating. The network protocol version is unchanged and compatible with v2.1.
+- Update client and server together: a keyframe lock record now carries its creator, and an older server does not read that field, so level-1 editors still cannot release their own locks on it. Records saved before this release have no creator and stay level-2 only. The network protocol version is unchanged.
 
 ### v2.1
 

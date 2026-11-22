@@ -554,7 +554,7 @@ public final class KeyframeLockClient
 
         for (KeyframeLockData lock : KeyframeLockData.get(owner))
         {
-            boolean removable = lock.isOwnedBy(self) || canManage();
+            boolean removable = lock.mayRelease(canManage(), self);
 
             if (!removable || !lock.id().equals(id))
             {

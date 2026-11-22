@@ -107,6 +107,12 @@ public final class KeyframeLockData
         return playerId != null && playerId.equals(this.owner);
     }
 
+    /** Owner, or level 2 for a record that cannot be attributed. */
+    public boolean mayRelease(boolean canManage, UUID playerId)
+    {
+        return canManage || this.isOwnedBy(playerId);
+    }
+
     public List<Range> ranges()
     {
         return Collections.unmodifiableList(this.ranges);
