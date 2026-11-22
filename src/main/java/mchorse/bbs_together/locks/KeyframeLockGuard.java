@@ -179,10 +179,15 @@ public final class KeyframeLockGuard
     }
 
     /**
-     * Whether {@code payload} is allowed to replace the owner's lock list. Every stored record has
-     * to survive unchanged; the player also has to be entitled to release the records the payload
-     * drops. Checking each record keeps two editors' locks apart: releasing one's own lock leaves
-     * somebody else's in place, while a payload that quietly drops the other one is refused.
+     * Whether {@code payload} is allowed to replace the owner's lock list. Every stored record that
+     * survives has to keep all of its ranges, and every record the payload drops has to belong to
+     * the player (or they manage locks). Checking each record keeps two editors' locks apart:
+     * releasing one's own lock leaves somebody else's in place, while a payload that quietly drops
+     * the other one is refused.
+     *
+     * <p>A payload without the lock key at all releases every record of the owner — that is the
+     * shape {@code KeyframeLockClient#unlock} sends once the last record is gone, and refusing it
+     * made the last lock on an owner impossible to release for everybody.</p>
      */
     private static boolean keepsLocks(ServerPlayerEntity player, List<KeyframeLockData> stored, BaseType payload)
     {
@@ -190,18 +195,22 @@ public final class KeyframeLockGuard
 
         if (locks == null)
         {
-            return false;
+            locks = List.of();
         }
 
         boolean canManage = BbsOpManager.canManage(player);
 
         for (KeyframeLockData lock : stored)
         {
-            boolean requested = requested(locks, lock.id());
-
-            if (!requested && !lock.mayRelease(canManage, player.getUuid()))
+            if (!requested(locks, lock.id()))
             {
-                return false;
+                /* The payload releases this record: only its creator or a manager may do that. */
+                if (!lock.mayRelease(canManage, player.getUuid()))
+                {
+                    return false;
+                }
+
+                continue;
             }
 
             for (KeyframeLockData.Range range : lock.ranges())
