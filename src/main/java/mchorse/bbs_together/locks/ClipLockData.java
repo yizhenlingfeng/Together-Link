@@ -63,21 +63,7 @@ public class ClipLockData
      */
     public boolean allows(UUID playerId)
     {
-        if (playerId == null)
-        {
-            return false;
-        }
-
-        switch (this.mode)
-        {
-            case WHITELIST:
-                return this.whitelist.containsKey(playerId);
-            case BLACKLIST:
-                return !this.blacklist.containsKey(playerId);
-            case ALL:
-            default:
-                return false;
-        }
+        return this.mode.allows(this.whitelist, this.blacklist, playerId);
     }
 
     public MapType toData()
@@ -89,8 +75,8 @@ public class ClipLockData
         map.putString(OWNER_NAME, this.ownerName == null ? "" : this.ownerName);
         map.putString(MODE, this.mode.name());
         map.putBool(AUTOMATIC, this.automatic);
-        map.put(WHITELIST, list(this.whitelist));
-        map.put(BLACKLIST, list(this.blacklist));
+        map.put(WHITELIST, LockCodec.list(this.whitelist));
+        map.put(BLACKLIST, LockCodec.list(this.blacklist));
 
         return map;
     }
@@ -118,76 +104,13 @@ public class ClipLockData
 
         ClipLockData lock = new ClipLockData(id);
 
-        lock.owner = parseId(map.getString(OWNER, ""));
+        lock.owner = LockCodec.parseId(map.getString(OWNER, ""));
         lock.ownerName = map.getString(OWNER_NAME, "");
-        lock.mode = mode(map.getString(MODE, ""));
+        lock.mode = LockCodec.mode(map.getString(MODE, ""));
         lock.automatic = map.getBool(AUTOMATIC);
-        readList(map.getMap(WHITELIST), lock.whitelist);
-        readList(map.getMap(BLACKLIST), lock.blacklist);
+        LockCodec.readList(map.getMap(WHITELIST), lock.whitelist);
+        LockCodec.readList(map.getMap(BLACKLIST), lock.blacklist);
 
         return lock;
-    }
-
-    private static AssetLockMode mode(String name)
-    {
-        for (AssetLockMode mode : AssetLockMode.values())
-        {
-            if (mode.name().equals(name))
-            {
-                return mode;
-            }
-        }
-
-        return AssetLockMode.ALL;
-    }
-
-    private static MapType list(Map<UUID, String> members)
-    {
-        MapType map = new MapType();
-
-        for (Map.Entry<UUID, String> entry : members.entrySet())
-        {
-            if (entry.getKey() != null)
-            {
-                map.putString(entry.getKey().toString(), entry.getValue() == null ? "" : entry.getValue());
-            }
-        }
-
-        return map;
-    }
-
-    private static void readList(MapType map, Map<UUID, String> output)
-    {
-        if (map == null)
-        {
-            return;
-        }
-
-        for (Map.Entry<String, BaseType> entry : map)
-        {
-            UUID id = parseId(entry.getKey());
-
-            if (id != null)
-            {
-                output.put(id, entry.getValue().isString() ? entry.getValue().asString() : "");
-            }
-        }
-    }
-
-    private static UUID parseId(String value)
-    {
-        if (value == null || value.isEmpty())
-        {
-            return null;
-        }
-
-        try
-        {
-            return UUID.fromString(value);
-        }
-        catch (IllegalArgumentException e)
-        {
-            return null;
-        }
     }
 }

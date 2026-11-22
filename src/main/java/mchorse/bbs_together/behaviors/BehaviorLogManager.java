@@ -7,6 +7,7 @@ import mchorse.bbs_mod.data.types.BaseType;
 import mchorse.bbs_mod.data.types.ListType;
 import mchorse.bbs_mod.data.types.MapType;
 import mchorse.bbs_together.TogetherSettings;
+import mchorse.bbs_together.ServerLifecycle;
 import mchorse.bbs_together.bbsop.BbsOpManager;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -38,8 +39,13 @@ import org.slf4j.LoggerFactory;
  * server thread and from network threads (crusher receive callbacks).</p>
  */
 public class BehaviorLogManager
+implements ServerLifecycle
 {
     private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/BehaviorLogManager");
+
+    /** The single store instance registered in the server lifecycle list. */
+    public static final BehaviorLogManager INSTANCE = new BehaviorLogManager();
+
     /** How many detail items a single entry keeps at most. */
     private static final int MAX_ITEMS = 64;
     /** How many per-repeat timestamps a merged entry keeps at most (oldest dropped). */
@@ -58,9 +64,12 @@ public class BehaviorLogManager
     private static File folder;
     private static ScheduledExecutorService saver;
 
+    private BehaviorLogManager() {}
+
     /* Lifecycle */
 
-    public static synchronized void onServerStarted(MinecraftServer server)
+    @Override
+    public synchronized void onServerStarted(MinecraftServer server)
     {
         folder = new File(server.getSavePath(WorldSavePath.ROOT).toFile(), "bbs" + File.separator + "behaviors");
 
@@ -80,7 +89,8 @@ public class BehaviorLogManager
         }
     }
 
-    public static synchronized void onServerStopping()
+    @Override
+    public synchronized void onServerStopping()
     {
         save();
 
@@ -91,7 +101,8 @@ public class BehaviorLogManager
         }
     }
 
-    public static synchronized void onServerStopped()
+    @Override
+    public synchronized void onServerStopped()
     {
         entries.clear();
         players.clear();
@@ -471,6 +482,11 @@ public class BehaviorLogManager
 
     /* OP management */
 
+    /**
+     * Whether a player is a vanilla operator, online or not. Offline players are resolved
+     * through the name recorded in the behaviour log, so the answer still works after a
+     * reconnect under a different session.
+     */
     public static boolean isOperator(MinecraftServer server, ServerPlayerEntity player)
     {
         return PlayerCompat.isOperator(server, player.getGameProfile());
@@ -485,19 +501,18 @@ public class BehaviorLogManager
             return PlayerCompat.isOperator(server, player.getGameProfile());
         }
 
+        String name;
+
         synchronized (BehaviorLogManager.class)
         {
             PlayerRecord record = players.get(playerId);
 
-            if (record == null)
-            {
-                return false;
-            }
-
-            GameProfile profile = findProfile(server, record.name);
-
-            return profile != null && PlayerCompat.isOperator(server, profile);
+            name = record == null ? null : record.name;
         }
+
+        GameProfile profile = name == null ? null : PlayerCompat.findProfile(server, name);
+
+        return profile != null && PlayerCompat.isOperator(server, profile);
     }
 
     /**
@@ -521,7 +536,7 @@ public class BehaviorLogManager
                 name = record == null ? null : record.name;
             }
 
-            profile = name == null ? null : findProfile(server, name);
+            profile = name == null ? null : PlayerCompat.findProfile(server, name);
         }
 
         if (profile == null)
@@ -558,11 +573,6 @@ public class BehaviorLogManager
         LOGGER.warn("[BBSTogether] " + PlayerCompat.name(profile) + (op ? " is now an operator" : " is no longer an operator"));
 
         return true;
-    }
-
-    private static GameProfile findProfile(MinecraftServer server, String name)
-    {
-        return PlayerCompat.findProfile(server, name);
     }
 
     /* Persistence */

@@ -2,22 +2,24 @@ package mchorse.bbs_together.mixin;
 
 import mchorse.bbs_mod.data.types.BaseType;
 import mchorse.bbs_mod.settings.values.core.ValueGroup;
+import mchorse.bbs_together.duck.ValueGroupForeign;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
 import java.util.Map;
 
 /**
- * BBS keeps the namespaced unknown keys of a {@code ValueGroup} in a private map.
- * That map is the only way to hang data on a clip: the clip's own fields are
- * fixed, and BBS only round-trips foreign keys that contain a namespace.
+ * Exposes the foreign-key map described by {@link ValueGroupForeign}. See that interface
+ * for why the callback lives in {@code duck} while the injector class stays here.
  */
 @Mixin(value = ValueGroup.class, remap = false)
-public interface ValueGroupForeignAccessor
+public interface ValueGroupForeignAccessor extends ValueGroupForeign
 {
+    @Override
     @Accessor("foreign")
     Map<String, BaseType> bbs_together$getForeign();
 
+    @Override
     @Accessor("foreign")
     void bbs_together$setForeign(Map<String, BaseType> foreign);
 }

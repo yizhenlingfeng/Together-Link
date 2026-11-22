@@ -1,5 +1,6 @@
 package mchorse.bbs_together.locks;
 
+import mchorse.bbs_together.ServerLifecycle;
 import mchorse.bbs_together.compat.PlayerCompat;
 
 import com.google.gson.Gson;
@@ -16,12 +17,6 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 
 import java.io.File;
-import java.io.Reader;
-import java.io.Writer;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -31,6 +26,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import mchorse.bbs_together.bbsop.BbsOpManager;
 import mchorse.bbs_together.network.TogetherServerNetwork;
+import mchorse.bbs_together.utils.AtomicJson;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -47,12 +43,17 @@ import org.slf4j.LoggerFactory;
  * {@code c_asset_locks}. Locks persist to {@code <world>/bbs/asset_locks.json}.</p>
  */
 public final class AssetLockManager
+implements ServerLifecycle
 {
     private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/AssetLockManager");
     private static final boolean CASE_INSENSITIVE = isCaseInsensitiveFileSystem();
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final ConcurrentHashMap<String, AssetLock> locks = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<UUID, Long> noticeAt = new ConcurrentHashMap<>();
+
+    /** The single store instance registered in the server lifecycle list. */
+    public static final AssetLockManager INSTANCE = new AssetLockManager();
+
     private static File folder;
     private static volatile boolean dirty = false;
 
@@ -61,18 +62,21 @@ public final class AssetLockManager
 
     /* Lifecycle */
 
-    public static void onServerStarted(MinecraftServer server)
+    @Override
+    public void onServerStarted(MinecraftServer server)
     {
         folder = new File(server.getSavePath(WorldSavePath.ROOT).toFile(), "bbs");
         load();
     }
 
-    public static synchronized void onServerStopping()
+    @Override
+    public synchronized void onServerStopping()
     {
         save();
     }
 
-    public static void onServerStopped()
+    @Override
+    public void onServerStopped()
     {
         synchronized (AssetLockManager.class)
         {
@@ -455,11 +459,18 @@ public final class AssetLockManager
             return;
         }
 
-        try (Reader reader = Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8))
+        try
         {
-            JsonObject root = GSON.fromJson(reader, JsonObject.class);
+            JsonElement read = AtomicJson.read(file, GSON, null);
 
-            if (root == null || !root.has("locks") || !root.get("locks").isJsonArray())
+            if (read == null || !read.isJsonObject())
+            {
+                return;
+            }
+
+            JsonObject root = read.getAsJsonObject();
+
+            if (!root.has("locks") || !root.get("locks").isJsonArray())
             {
                 return;
             }
@@ -563,8 +574,6 @@ public final class AssetLockManager
 
         try
         {
-            folder.mkdirs();
-
             JsonObject root = new JsonObject();
             JsonArray array = new JsonArray();
 
@@ -585,22 +594,7 @@ public final class AssetLockManager
 
             root.add("locks", array);
 
-            Path target = file.toPath();
-            Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
-
-            try (Writer writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8))
-            {
-                GSON.toJson(root, writer);
-            }
-
-            try
-            {
-                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            }
-            catch (java.nio.file.AtomicMoveNotSupportedException e)
-            {
-                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
-            }
+            AtomicJson.write(file, GSON, root);
 
             dirty = false;
         }

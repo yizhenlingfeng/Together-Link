@@ -1,5 +1,6 @@
 package mchorse.bbs_together.bbsop;
 
+import mchorse.bbs_together.locks.AssetLockClient;
 import mchorse.bbs_together.network.TogetherClientNetwork;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
@@ -19,8 +20,9 @@ import java.util.Set;
  * local world everything stays unlocked, matching how the other mixins gate on
  * {@link TogetherClientNetwork#isConnected()}.</p>
  *
- * <p>Levels: 0 = read-only, 1 = editor (every {@link BbsOpDomain} unless the server pushed
- * an explicit domain whitelist), 2 = admin (everything, plus managing other players).</p>
+ * <p>The level-to-permission mapping itself lives in {@link BbsOpPermission}, shared with
+ * the server; this class only adds the two things the server does not know: whether we are
+ * connected at all, and whether the film currently open in the editor is locked.</p>
  */
 @Environment(EnvType.CLIENT)
 public final class BbsOpClientState
@@ -46,9 +48,7 @@ public final class BbsOpClientState
 
     /**
      * Whether the local player may currently control the given {@link BbsOpDomain} id
-     * (use {@code BbsOpDomain.X.id}). Level 2 edits everything; level 1 edits everything
-     * except whitelisted-away domains; level 0 edits nothing. Unconnected (singleplayer)
-     * everything is allowed.
+     * (use {@code BbsOpDomain.X.id}). Unconnected (singleplayer) everything is allowed.
      */
     public static boolean canEdit(String domainId)
     {
@@ -57,12 +57,9 @@ public final class BbsOpClientState
             return true;
         }
 
-        if (level >= 2)
-        {
-            return true;
-        }
+        Set<String> current = whitelist;
 
-        if (level <= 0)
+        if (!BbsOpPermission.canEdit(level, BbsOpDomain.byId(domainId), current != null, current))
         {
             return false;
         }
@@ -70,14 +67,7 @@ public final class BbsOpClientState
         /* A per-asset lock narrows the domain further: a level-1 editor looking at a
          * locked film gets the same read-only UI a level-0 player sees. Admins bypass
          * locks above, and the server re-checks every write anyway. */
-        if (BbsOpDomain.FILM.id.equals(domainId) && mchorse.bbs_together.locks.AssetLockClient.isCurrentFilmLocked())
-        {
-            return false;
-        }
-
-        Set<String> current = whitelist;
-
-        return current == null || current.contains(domainId);
+        return !(BbsOpDomain.FILM.id.equals(domainId) && AssetLockClient.isCurrentFilmLocked());
     }
 
     /**
@@ -91,7 +81,7 @@ public final class BbsOpClientState
             return true;
         }
 
-        return level >= 1;
+        return level >= BbsOpPermission.LEVEL_EDITOR;
     }
 
     /**
@@ -101,7 +91,7 @@ public final class BbsOpClientState
      */
     public static boolean canManage()
     {
-        return level >= 2;
+        return BbsOpPermission.canManage(level);
     }
 
     /**
@@ -112,7 +102,7 @@ public final class BbsOpClientState
      */
     public static boolean canOperateLocks()
     {
-        return level >= 1;
+        return BbsOpPermission.canOperateLocks(level);
     }
 
     /** Reset on disconnect, so singleplayer / local worlds never stay locked. */

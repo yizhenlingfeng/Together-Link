@@ -1,8 +1,10 @@
 package mchorse.bbs_together.bbsop;
 
+import mchorse.bbs_together.ServerLifecycle;
 import mchorse.bbs_together.compat.PlayerCompat;
-
+import mchorse.bbs_together.network.TogetherServerNetwork;
 import mchorse.bbs_together.network.TogetherServerNetworking;
+import mchorse.bbs_together.utils.AtomicJson;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -15,31 +17,25 @@ import net.minecraft.network.PacketByteBuf;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.util.WorldSavePath;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.File;
-import java.io.Reader;
-import java.io.Writer;
 import java.lang.reflect.Type;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-
-import mchorse.bbs_together.network.TogetherServerNetwork;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import java.util.function.Consumer;
 
 /**
  * Server-side per-player BBS edit permission.
  *
  * <p>Three levels: 0 = read-only (browse + download), 1 = editor (can edit every
  * {@link BbsOpDomain} unless restricted, see below), 2 = admin (can edit everything and
- * manage other players' levels / domains).</p>
+ * manage other players' levels / domains). What a level may do is decided by
+ * {@link BbsOpPermission}; this class only stores levels and answers for a player.</p>
  *
  * <p>The server is the final authority: levels live in a {@link ConcurrentHashMap} and are
  * persisted to <code>&lt;world&gt;/bbs/bbsop.json</code>. Every player defaults to level 0
@@ -60,14 +56,19 @@ import org.slf4j.LoggerFactory;
  * maps themselves are concurrent, and save/load are guarded by a monitor.</p>
  */
 public final class BbsOpManager
+implements ServerLifecycle
 {
     private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/BbsOpManager");
+
     /** Level 0: read-only (browse + download, no upload/edit). */
-    public static final int LEVEL_READ_ONLY = 0;
+    public static final int LEVEL_READ_ONLY = BbsOpPermission.LEVEL_READ_ONLY;
     /** Level 1: editor — full editing by default, restricted by the domain whitelist when set. */
-    public static final int LEVEL_EDITOR = 1;
+    public static final int LEVEL_EDITOR = BbsOpPermission.LEVEL_EDITOR;
     /** Level 2: admin — edits everything and manages other players' BBS permissions. */
-    public static final int LEVEL_ADMIN = 2;
+    public static final int LEVEL_ADMIN = BbsOpPermission.LEVEL_ADMIN;
+
+    /** The single store instance registered in the server lifecycle list. */
+    public static final BbsOpManager INSTANCE = new BbsOpManager();
 
     private static final ConcurrentHashMap<UUID, Integer> levels = new ConcurrentHashMap<>();
     /** Explicit per-player domain whitelists for level-1 editors; absent = unrestricted. */
@@ -80,18 +81,21 @@ public final class BbsOpManager
 
     /* Lifecycle */
 
-    public static void onServerStarted(MinecraftServer server)
+    @Override
+    public void onServerStarted(MinecraftServer server)
     {
         folder = new File(server.getSavePath(WorldSavePath.ROOT).toFile(), "bbs");
         load();
     }
 
-    public static synchronized void onServerStopping()
+    @Override
+    public synchronized void onServerStopping()
     {
         save();
     }
 
-    public static synchronized void onServerStopped()
+    @Override
+    public synchronized void onServerStopped()
     {
         levels.clear();
         grants.clear();
@@ -119,7 +123,7 @@ public final class BbsOpManager
             return false;
         }
 
-        if (!isHost(server, player))
+        if (!PlayerCompat.isHost(server, player.getGameProfile()))
         {
             return false;
         }
@@ -131,12 +135,6 @@ public final class BbsOpManager
         LOGGER.warn("[BBSTogether] " + PlayerCompat.name(player.getGameProfile()) + " joined as the world host and defaulted to BBS level 2");
 
         return true;
-    }
-
-    /** The integrated server's own player. Dedicated servers are bootstrapped explicitly. */
-    private static boolean isHost(MinecraftServer server, ServerPlayerEntity player)
-    {
-        return PlayerCompat.isHost(server, player.getGameProfile());
     }
 
     /** Effective level for a player; never-set players default to read-only (0). */
@@ -157,21 +155,9 @@ public final class BbsOpManager
      */
     public static boolean isAllowed(UUID playerId, BbsOpDomain domain)
     {
-        int level = get(playerId);
-
-        if (level >= LEVEL_ADMIN)
-        {
-            return true;
-        }
-
-        if (level <= LEVEL_READ_ONLY)
-        {
-            return false;
-        }
-
         Set<String> whitelist = grants.get(playerId);
 
-        return whitelist == null || whitelist.contains(domain.id);
+        return BbsOpPermission.canEdit(get(playerId), domain, whitelist != null, whitelist);
     }
 
     /** {@link #isAllowed(UUID, BbsOpDomain)} for an online player. */
@@ -187,7 +173,7 @@ public final class BbsOpManager
      */
     public static boolean canManage(ServerPlayerEntity player)
     {
-        return get(player.getUuid()) >= LEVEL_ADMIN;
+        return BbsOpPermission.canManage(get(player.getUuid()));
     }
 
     /**
@@ -197,13 +183,13 @@ public final class BbsOpManager
      */
     public static boolean canOperateLocks(ServerPlayerEntity player)
     {
-        return player != null && get(player.getUuid()) >= LEVEL_EDITOR;
+        return player != null && canOperateLocks(player.getUuid());
     }
 
     /** {@link #canOperateLocks(ServerPlayerEntity)} for a plain id. */
     public static boolean canOperateLocks(UUID playerId)
     {
-        return playerId != null && get(playerId) >= LEVEL_EDITOR;
+        return playerId != null && BbsOpPermission.canOperateLocks(get(playerId));
     }
 
     /**
@@ -212,8 +198,7 @@ public final class BbsOpManager
      */
     public static boolean set(UUID playerId, int level)
     {
-        if (level < LEVEL_READ_ONLY) level = LEVEL_READ_ONLY;
-        if (level > LEVEL_ADMIN) level = LEVEL_ADMIN;
+        level = BbsOpPermission.clamp(level);
 
         Integer previous = levels.get(playerId);
         int prev = previous == null ? LEVEL_READ_ONLY : previous;
@@ -364,14 +349,16 @@ public final class BbsOpManager
             return;
         }
 
-        try (Reader reader = Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8))
+        try
         {
-            JsonObject root = GSON.fromJson(reader, JsonObject.class);
+            JsonElement read = AtomicJson.read(file, GSON, null);
 
-            if (root == null)
+            if (read == null || !read.isJsonObject())
             {
                 return;
             }
+
+            JsonObject root = read.getAsJsonObject();
 
             levels.clear();
             grants.clear();
@@ -423,7 +410,7 @@ public final class BbsOpManager
         }
     }
 
-    private static void parseUuid(String value, java.util.function.Consumer<UUID> consumer)
+    private static void parseUuid(String value, Consumer<UUID> consumer)
     {
         try
         {
@@ -444,8 +431,6 @@ public final class BbsOpManager
 
         try
         {
-            folder.mkdirs();
-
             JsonObject root = new JsonObject();
             JsonObject levelData = new JsonObject();
             JsonObject grantData = new JsonObject();
@@ -470,22 +455,7 @@ public final class BbsOpManager
             root.add("levels", levelData);
             root.add("grants", grantData);
 
-            Path target = file.toPath();
-            Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
-
-            try (Writer writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8))
-            {
-                GSON.toJson(root, writer);
-            }
-
-            try
-            {
-                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            }
-            catch (java.nio.file.AtomicMoveNotSupportedException e)
-            {
-                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
-            }
+            AtomicJson.write(file, GSON, root);
 
             dirty = false;
         }

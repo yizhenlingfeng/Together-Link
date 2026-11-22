@@ -7,7 +7,7 @@ import mchorse.bbs_mod.utils.clips.Clip;
 import mchorse.bbs_together.TogetherSettings;
 import mchorse.bbs_together.bbsop.BbsOpClientState;
 import mchorse.bbs_together.compat.PlayerCompat;
-import mchorse.bbs_together.mixin.ValueGroupForeignAccessor;
+import mchorse.bbs_together.duck.ValueGroupForeign;
 import mchorse.bbs_together.network.TogetherClientNetwork;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
@@ -48,7 +48,7 @@ public final class ClipLockClient
             return null;
         }
 
-        Map<String, BaseType> foreign = ((ValueGroupForeignAccessor) (Object) clip).bbs_together$getForeign();
+        Map<String, BaseType> foreign = ((ValueGroupForeign) (Object) clip).bbs_together$getForeign();
 
         return foreign == null ? null : ClipLockData.fromData(foreign.get(ClipLockData.KEY));
     }
@@ -238,12 +238,12 @@ public final class ClipLockClient
         lock.automatic = true;
         lock.whitelist.put(self, lock.ownerName);
 
-        Map<String, BaseType> foreign = ((ValueGroupForeignAccessor) (Object) clip).bbs_together$getForeign();
+        Map<String, BaseType> foreign = ((ValueGroupForeign) (Object) clip).bbs_together$getForeign();
 
         if (foreign == null)
         {
             foreign = new HashMap<>();
-            ((ValueGroupForeignAccessor) (Object) clip).bbs_together$setForeign(foreign);
+            ((ValueGroupForeign) (Object) clip).bbs_together$setForeign(foreign);
         }
 
         foreign.put(ClipLockData.KEY, lock.toData());
@@ -261,7 +261,7 @@ public final class ClipLockClient
             return;
         }
 
-        Map<String, BaseType> foreign = ((ValueGroupForeignAccessor) (Object) clip).bbs_together$getForeign();
+        Map<String, BaseType> foreign = ((ValueGroupForeign) (Object) clip).bbs_together$getForeign();
 
         if (foreign != null)
         {
@@ -282,7 +282,7 @@ public final class ClipLockClient
             return;
         }
 
-        Map<String, BaseType> foreign = ((ValueGroupForeignAccessor) (Object) clip).bbs_together$getForeign();
+        Map<String, BaseType> foreign = ((ValueGroupForeign) (Object) clip).bbs_together$getForeign();
 
         if (mode == null)
         {
@@ -299,7 +299,7 @@ public final class ClipLockClient
         if (foreign == null)
         {
             foreign = new HashMap<>();
-            ((ValueGroupForeignAccessor) (Object) clip).bbs_together$setForeign(foreign);
+            ((ValueGroupForeign) (Object) clip).bbs_together$setForeign(foreign);
         }
 
         ClipLockData lock = get(clip);

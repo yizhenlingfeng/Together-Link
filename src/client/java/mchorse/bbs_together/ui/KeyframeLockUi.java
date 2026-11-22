@@ -8,6 +8,7 @@ import mchorse.bbs_mod.ui.utils.context.ContextMenuManager;
 import mchorse.bbs_mod.ui.utils.context.MenuIcon;
 import mchorse.bbs_mod.ui.utils.context.MenuVerb;
 import mchorse.bbs_mod.ui.utils.icons.Icons;
+import mchorse.bbs_together.locks.AssetLockClient;
 import mchorse.bbs_together.locks.KeyframeLockClient;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
@@ -108,9 +109,27 @@ public final class KeyframeLockUi
             {
                 if (seen.add(hit.lock().id()))
                 {
-                    menu.action(Icons.UNLOCKED, key("bbs_together.keyframe_lock.menu.unlock"), () -> KeyframeLockClient.unlock(view, hit.owner(), hit.lock().id()));
+                    boolean own = canRelease(hit);
+                    IKey label = key(own ? "bbs_together.keyframe_lock.menu.unlock" : "bbs_together.keyframe_lock.menu.unlock_other");
+
+                    /* A lock somebody else made is already refused by unlock() on this side and
+                     * by KeyframeLockGuard on the server; the row stays so the refusal is
+                     * explained instead of the option silently missing. */
+                    menu.action(own ? Icons.UNLOCKED : Icons.LOCKED, label, () ->
+                    {
+                        if (own)
+                        {
+                            KeyframeLockClient.unlock(view, hit.owner(), hit.lock().id());
+                        }
+                    });
                 }
             }
         });
+    }
+
+    /** Whether the lock record under the cursor may be released by the local player. */
+    private static boolean canRelease(KeyframeLockClient.HitRecord hit)
+    {
+        return hit != null && (hit.lock().isOwnedBy(AssetLockClient.self()) || AssetLockClient.canManage());
     }
 }

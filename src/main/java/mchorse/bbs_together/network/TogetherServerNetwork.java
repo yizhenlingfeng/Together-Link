@@ -72,6 +72,7 @@ import mchorse.bbs_together.FilmSnapshotServer;
 import mchorse.bbs_together.TogetherSettings;
 import mchorse.bbs_together.bbsop.BbsOpDomain;
 import mchorse.bbs_together.bbsop.BbsOpManager;
+import mchorse.bbs_together.bbsop.BbsOpPermission;
 import mchorse.bbs_together.behaviors.BehaviorEntry;
 import mchorse.bbs_together.behaviors.BehaviorLogManager;
 import mchorse.bbs_together.behaviors.BehaviorType;
@@ -89,6 +90,7 @@ import mchorse.bbs_together.locks.KeyframeLockGuard;
 import mchorse.bbs_together.network.AssetEgressBudget;
 import mchorse.bbs_together.network.CoopSessionManager;
 import mchorse.bbs_together.utils.AssetPaths;
+import mchorse.bbs_together.utils.FileHashes;
 import mchorse.bbs_together.utils.ModelPathUtils;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
@@ -1100,7 +1102,6 @@ public class TogetherServerNetwork {
             return content.hashCode();
         }
     }
-
     public static void sendInitialFilmSync(MinecraftServer server, ServerPlayerEntity player) {
         try {
             TogetherServerNetwork.broadcastFilmSelections(server);
@@ -2024,30 +2025,22 @@ public class TogetherServerNetwork {
         }
     }
 
+    /**
+     * Hash of a file on the server.
+     *
+     * <p>Every streaming hash in the mod goes through {@link FileHashes}, because the
+     * digest is compared against hashes produced on the client: two implementations
+     * that buffer differently would still agree, but having one code path is what
+     * keeps that guarantee from rotting.</p>
+     */
     private static String sha1OfPath(Path path) throws IOException {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-1");
-            try (InputStream in = Files.newInputStream(path, new OpenOption[0]);){
-                int read;
-                byte[] buffer = new byte[8192];
-                while ((read = in.read(buffer)) != -1) {
-                    digest.update(buffer, 0, read);
-                }
-            }
-            byte[] bytes = digest.digest();
-            StringBuilder sb = new StringBuilder(bytes.length * 2);
-            for (byte b : bytes) {
-                int v = b & 0xFF;
-                if (v < 16) {
-                    sb.append('0');
-                }
-                sb.append(Integer.toHexString(v));
-            }
-            return sb.toString();
+        String digest = FileHashes.sha1(path);
+
+        if (digest == null) {
+            throw new IOException("Could not hash " + path);
         }
-        catch (NoSuchAlgorithmException e) {
-            throw new RuntimeException("SHA-1 not available", e);
-        }
+
+        return digest;
     }
 
     private static void handleFilmScreen(MinecraftServer server, ServerPlayerEntity player, PacketByteBuf buf) {
@@ -3159,7 +3152,11 @@ public class TogetherServerNetwork {
         int level = Math.max(0, Math.min(2, buf.readInt()));
         server.execute(() -> {
             try {
-                if (!BbsOpManager.canManage(player)) {
+                /* A vanilla OP may also promote to, or demote from, BBS level 2 from the player
+                 * list — that is the only in-game way to appoint the first BBS admin. Levels 0
+                 * and 1 stay reserved for BBS level-2 admins, whose UI is the only place that
+                 * shows the per-domain grants. */
+                if (!BbsOpManager.canManage(player) && !(BehaviorLogManager.isOperator(server, player) && (level == BbsOpPermission.LEVEL_ADMIN || BbsOpManager.get(targetId) >= BbsOpPermission.LEVEL_ADMIN))) {
                     LOGGER.warn("[BBSTogether] " + PlayerCompat.name(player.getGameProfile()) + " tried to set a BBS op level without permission");
                     return;
                 }

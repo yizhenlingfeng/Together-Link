@@ -38,23 +38,6 @@ public class AssetLock
 
     public boolean allows(UUID playerId)
     {
-        if (playerId == null)
-        {
-            return false;
-        }
-
-        /* The owner is not a special case: only the level-2 bypass in the managers
-         * applies. If an owner is demoted, the lock applies to them like to everyone
-         * else, which is what "nobody except level 2" means. */
-        switch (this.mode)
-        {
-            case WHITELIST:
-                return this.whitelist.containsKey(playerId);
-            case BLACKLIST:
-                return !this.blacklist.containsKey(playerId);
-            case ALL:
-            default:
-                return false;
-        }
+        return this.mode.allows(this.whitelist, this.blacklist, playerId);
     }
 }

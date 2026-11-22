@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.WeakHashMap;
 
 /**
@@ -512,7 +513,7 @@ public final class KeyframeLockClient
 
         ArrayList<KeyframeLockData> locks = new ArrayList<>(KeyframeLockData.get(selection.owner()));
 
-        locks.add(new KeyframeLockData(null, selection.ranges()));
+        locks.add(new KeyframeLockData(null, selection.ranges(), AssetLockClient.self()));
         KeyframeLockData.set(selection.owner(), locks);
         broadcast(film, selection.owner());
 
@@ -530,6 +531,14 @@ public final class KeyframeLockClient
         return true;
     }
 
+    /**
+     * Removes one lock record from an owner.
+     *
+     * <p>Only the record's creator or a level-2 manager may release it: anyone else editing
+     * keyframes in that range was getting a silent no-op. The filter below repeats the rule
+     * on every record so the click cannot remove a lock the player does not own. The server
+     * re-checks the same write through {@link KeyframeLockGuard#canSync}.</p>
+     */
     public static boolean unlock(UIKeyframes view, ValueGroup owner, String id)
     {
         Film film = film(view);
@@ -539,14 +548,27 @@ public final class KeyframeLockClient
             return false;
         }
 
+        UUID self = AssetLockClient.self();
         ArrayList<KeyframeLockData> locks = new ArrayList<>();
+        boolean released = false;
 
         for (KeyframeLockData lock : KeyframeLockData.get(owner))
         {
-            if (!lock.id().equals(id))
+            boolean removable = lock.isOwnedBy(self) || canManage();
+
+            if (!removable || !lock.id().equals(id))
             {
                 locks.add(lock);
             }
+            else
+            {
+                released = true;
+            }
+        }
+
+        if (!released)
+        {
+            return false;
         }
 
         KeyframeLockData.set(owner, locks);

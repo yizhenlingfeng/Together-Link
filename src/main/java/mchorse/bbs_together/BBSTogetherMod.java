@@ -30,10 +30,21 @@ import net.minecraft.world.World;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.List;
+
 public class BBSTogetherMod
 implements ModInitializer {
     private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/BBSTogetherMod");
     public static final String MOD_ID = "bbs_together";
+
+    /* Every persisted server-side store, in load/save order: behaviour logs first (they hold
+     * the most recent state), then permissions, then locks, then tombstones. */
+    private static final List<ServerLifecycle> STORES = List.of(
+        BehaviorLogManager.INSTANCE,
+        BbsOpManager.INSTANCE,
+        AssetLockManager.INSTANCE,
+        AssetTombstones.INSTANCE
+    );
 
     public void onInitialize() {
         TogetherServerNetwork.setup();
@@ -68,22 +79,25 @@ implements ModInitializer {
         UseBlockCallback.EVENT.register(BBSTogetherMod::onBlockUse);
 
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
-            BehaviorLogManager.onServerStarted(server);
-            BbsOpManager.onServerStarted(server);
-            AssetLockManager.onServerStarted(server);
-            AssetTombstones.onServerStarted(server);
+            for (ServerLifecycle store : STORES)
+            {
+                store.onServerStarted(server);
+            }
         });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
-            BehaviorLogManager.onServerStopping();
-            BbsOpManager.onServerStopping();
-            AssetLockManager.onServerStopping();
-            AssetTombstones.onServerStopping();
+            for (ServerLifecycle store : STORES)
+            {
+                store.onServerStopping();
+            }
+
             TogetherServerNetwork.flushPendingFilmSaves(server);
         });
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
-            BehaviorLogManager.onServerStopped();
-            BbsOpManager.onServerStopped();
-            AssetLockManager.onServerStopped();
+            for (ServerLifecycle store : STORES)
+            {
+                store.onServerStopped();
+            }
+
             TogetherServerNetwork.reset();
         });
     }

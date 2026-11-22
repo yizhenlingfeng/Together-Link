@@ -8,7 +8,7 @@ import mchorse.bbs_mod.settings.values.base.BaseValue;
 import mchorse.bbs_mod.settings.values.core.ValueGroup;
 import mchorse.bbs_mod.utils.clips.Clip;
 import mchorse.bbs_mod.utils.keyframes.KeyframeLoop;
-import mchorse.bbs_together.mixin.ValueGroupForeignAccessor;
+import mchorse.bbs_together.duck.ValueGroupForeign;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -73,16 +73,38 @@ public final class KeyframeLockData
 
     private final String id;
     private final List<Range> ranges;
+    /** Who created the lock; an empty id marks a record written before owners were stored. */
+    private UUID owner = null;
 
     public KeyframeLockData(String id, List<Range> ranges)
     {
+        this(id, ranges, null);
+    }
+
+    public KeyframeLockData(String id, List<Range> ranges, UUID owner)
+    {
         this.id = id == null || id.isEmpty() ? UUID.randomUUID().toString() : id;
         this.ranges = new ArrayList<>(ranges);
+        this.owner = owner;
     }
 
     public String id()
     {
         return this.id;
+    }
+
+    public UUID owner()
+    {
+        return this.owner;
+    }
+
+    /**
+     * Whether the local player created this record. Records from before owners were stored carry
+     * no owner and count as somebody else's, so a release never removes what it cannot attribute.
+     */
+    public boolean isOwnedBy(UUID playerId)
+    {
+        return playerId != null && playerId.equals(this.owner);
     }
 
     public List<Range> ranges()
@@ -107,6 +129,7 @@ public final class KeyframeLockData
     {
         MapType data = new MapType();
         data.putString("id", this.id);
+        data.putString("owner", this.owner == null ? "" : this.owner.toString());
         ListType list = new ListType();
 
         for (Range range : this.ranges)
@@ -142,18 +165,13 @@ public final class KeyframeLockData
             }
         }
 
-        return ranges.isEmpty() ? null : new KeyframeLockData(map.getString("id"), ranges);
+        return ranges.isEmpty() ? null : new KeyframeLockData(map.getString("id"), ranges, LockCodec.parseId(map.getString("owner")));
     }
 
     /* Storage */
 
     public static List<KeyframeLockData> get(ValueGroup owner)
     {
-        if (owner == null)
-        {
-            return Collections.emptyList();
-        }
-
         Map<String, BaseType> foreign = foreignOrNull(owner);
 
         if (foreign == null)
@@ -161,26 +179,7 @@ public final class KeyframeLockData
             return Collections.emptyList();
         }
 
-        BaseType data = foreign.get(KEY);
-
-        if (data == null || !data.isList())
-        {
-            return Collections.emptyList();
-        }
-
-        ArrayList<KeyframeLockData> locks = new ArrayList<>();
-
-        for (BaseType entry : data.asList())
-        {
-            KeyframeLockData lock = fromData(entry);
-
-            if (lock != null)
-            {
-                locks.add(lock);
-            }
-        }
-
-        return locks;
+        return readAll(foreign.get(KEY));
     }
 
     /** Lock records carried by a raw owner payload, or null when the payload has no lock key. */
@@ -193,9 +192,14 @@ public final class KeyframeLockData
 
         BaseType data = payload.asMap().get(KEY);
 
+        return data == null ? null : readAll(data);
+    }
+
+    private static List<KeyframeLockData> readAll(BaseType data)
+    {
         if (data == null || !data.isList())
         {
-            return null;
+            return Collections.emptyList();
         }
 
         ArrayList<KeyframeLockData> locks = new ArrayList<>();
@@ -316,7 +320,7 @@ public final class KeyframeLockData
 
     static Map<String, BaseType> foreignOrNull(ValueGroup owner)
     {
-        return owner == null ? null : ((ValueGroupForeignAccessor) owner).bbs_together$getForeign();
+        return owner == null ? null : ((ValueGroupForeign) owner).bbs_together$getForeign();
     }
 
     static Map<String, BaseType> foreign(ValueGroup owner)
@@ -326,7 +330,7 @@ public final class KeyframeLockData
         if (foreign == null)
         {
             foreign = new LinkedHashMap<>();
-            ((ValueGroupForeignAccessor) owner).bbs_together$setForeign(foreign);
+            ((ValueGroupForeign) owner).bbs_together$setForeign(foreign);
         }
 
         return foreign;

@@ -280,6 +280,13 @@ public class UIPlayerBehaviorList extends UIList<PlayerRecord>
 
         if (TogetherClientNetwork.isOperator)
         {
+            /* The reverse of the /bbsop route: a vanilla OP makes themselves or someone else a
+             * BBS level-2 admin from here, so neither side has to be reached from the console.
+             * The server re-checks the OP status of the sender. */
+            if (!isSelf(record))
+            {
+                menu.action(Icons.EDIT, L10n.lang("bbs_together.behaviors.context.make_bbsop"), () -> TogetherClientNetwork.sendSetBbsOp(record.id, 2));
+            }
             /* An admin can neither demote their own vanilla OP status (dragging one's own row
              * to another level group is blocked in {@link #dragPayload} for the same reason). */
             if (!isSelf(record))
