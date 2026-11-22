@@ -62,12 +62,14 @@ public final class KeyframeLockOverlay
 
         for (UIKeyframeSheet sheet : graph.getSheets())
         {
+            String channelKey = KeyframeLockClient.channelKey(sheet);
+
             if (!KeyframeLockClient.isSheetVisible(view, sheet) || KeyframeLockData.ownerOf(sheet.channel) == null)
             {
                 continue;
             }
 
-            List<KeyframeLockData.Range> ranges = KeyframeLockClient.rangesForSheet(sheet);
+            List<KeyframeLockData.Range> ranges = KeyframeLockClient.rangesForSheet(sheet, channelKey);
 
             if (ranges.isEmpty())
             {

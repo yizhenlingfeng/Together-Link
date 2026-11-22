@@ -23,7 +23,6 @@ import mchorse.bbs_mod.ui.framework.elements.input.keyframes.UIKeyframeSheet;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.UIKeyframes;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.graphs.IUIKeyframeGraph;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.graphs.UIKeyframeDopeSheet;
-import mchorse.bbs_mod.ui.utils.Area;
 import mchorse.bbs_mod.ui.utils.icons.Icons;
 import mchorse.bbs_mod.utils.CollectionUtils;
 import mchorse.bbs_mod.utils.colors.Colors;
@@ -58,16 +57,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class UIFilmPanelMixin {
     @Unique
     private static final long TOGETHER_FS2_SELECTION_FLUSH_INTERVAL_MS = 250L;
-    @Unique
-    private int together_lastMouseX = Integer.MIN_VALUE;
-    @Unique
-    private int together_lastMouseY = Integer.MIN_VALUE;
-    @Unique
-    private long together_lastPlayheadSent = 0L;
-    @Unique
-    private int together_lastSentPlayhead = Integer.MIN_VALUE;
-    @Unique
-    private final Map<UUID, Integer> together_lastReplayCursorScreenY = new HashMap<UUID, Integer>();
     @Unique
     private List<Integer> together_fs2LastSelection = Collections.emptyList();
     @Unique
@@ -197,17 +186,13 @@ public class UIFilmPanelMixin {
         if (self.getData() == null) {
             return;
         }
-        this.sendCursorIfMoved(self, context);
         TogetherClientNetwork.flushPendingCursor();
-        this.sendPlayheadIfChanged(self);
         /* Keep the automatic edit lock on the clip whose keyframe editor is open. */
         ClipLockClient.syncEditSession((Film)self.getData(), CameraKeyframeSync.openKeyframeClipIndex(self));
-        this.renderRemoteCursors(self, context);
-        this.renderRemotePlayheadLines(self, context);
-        if (self.replayEditor.keyframeEditor != null && self.replayEditor.keyframeEditor.view != null && (iUIKeyframeGraph = self.replayEditor.keyframeEditor.view.getGraph()) instanceof ITogetherDopeSheet) {
-            ITogetherDopeSheet ds = (ITogetherDopeSheet)iUIKeyframeGraph;
-            ds.together_setExternalHighlights(null);
-        }
+        /* Cursor broadcasting and remote drawing live in together_fs2RenderTail below. The older
+         * copy of that chain that ran here sent a second, differently rounded position for the
+         * same player and painted the cursor again, which is why two heads could appear on one
+         * row. There is exactly one owner of the cursor wire now. */
     }
 
     @Inject(method={"render"}, at={@At(value="TAIL")}, remap=false)
@@ -398,64 +383,6 @@ public class UIFilmPanelMixin {
     /* ---- cursor / playhead sync helpers (legacy paths, gated by CameraKeyframeSync) ---- */
 
     @Unique
-    private void sendCursorIfMoved(UIFilmPanel self, UIContext context) {
-        float[] tr;
-        boolean playheadMoved;
-        int mx = context.mouseX;
-        int my = context.mouseY;
-        int playhead = self.getCursor();
-        boolean mouseMoved = mx != this.together_lastMouseX || my != this.together_lastMouseY;
-        boolean bl = playheadMoved = playhead != this.together_lastSentPlayhead;
-        if (!mouseMoved && !playheadMoved) {
-            return;
-        }
-        if (mouseMoved) {
-            this.together_lastMouseX = mx;
-            this.together_lastMouseY = my;
-        }
-        if (playheadMoved) {
-            this.together_lastSentPlayhead = playhead;
-            this.together_lastPlayheadSent = System.currentTimeMillis();
-        }
-        String filmId = ((Film)self.getData()).getId();
-        if (CameraKeyframeSync.hasCameraKeyframeEditor(self)) {
-            CameraKeyframeSync.sendCameraKeyframeCursor(self, context);
-            return;
-        }
-        if (self.cameraEditor.isVisible() && self.cameraEditor.clips != null && (tr = this.together_tickRowFromClips(self.cameraEditor.clips, mx, my)) != null) {
-            ArrayList<Integer> sel = new ArrayList<Integer>(self.cameraEditor.clips.getSelection());
-            TogetherClientNetwork.sendCursorPosition(filmId, 0, tr[0], tr[1], sel, self.getCursor());
-            return;
-        }
-        if (self.actionEditor.isVisible() && self.actionEditor.clips != null && (tr = this.together_tickRowFromClips(self.actionEditor.clips, mx, my)) != null) {
-            ArrayList<Integer> sel = new ArrayList<Integer>(self.actionEditor.clips.getSelection());
-            TogetherClientNetwork.sendCursorPosition(filmId, 2, tr[0], tr[1], sel, self.getCursor());
-        }
-    }
-
-    @Unique
-    private void sendPlayheadIfChanged(UIFilmPanel self) {
-        if (!TogetherClientNetwork.isConnected()) {
-            return;
-        }
-        if (self.getData() == null) {
-            return;
-        }
-        int playhead = self.getCursor();
-        long now = System.currentTimeMillis();
-        if (playhead == this.together_lastSentPlayhead) {
-            return;
-        }
-        if (now - this.together_lastPlayheadSent < 100L) {
-            return;
-        }
-        this.together_lastSentPlayhead = playhead;
-        this.together_lastPlayheadSent = now;
-        String filmId = ((Film)self.getData()).getId();
-        TogetherClientNetwork.sendCursorPosition(filmId, CameraKeyframeSync.currentEditorType(self), -1.0f, -1.0f, Collections.emptyList(), playhead);
-    }
-
-    @Unique
     private float[] together_tickRowFromClips(UIClips clips, int mx, int my) {
         if (!clips.area.isInside(mx, my)) {
             return null;
@@ -468,152 +395,6 @@ public class UIFilmPanelMixin {
         int rowTop = clips.toLayerY(layer);
         float frac = Math.max(0.0f, Math.min(0.999f, (float)(my - rowTop) / 20.0f));
         return new float[]{tick, (float)layer + frac};
-    }
-
-    @Unique
-    private void renderRemoteCursors(UIFilmPanel self, UIContext context) {
-        if (!CameraKeyframeSync.hasCameraKeyframeEditor(self)) {
-            return;
-        }
-        if (TogetherClientNetwork.playerCursors.isEmpty()) {
-            return;
-        }
-        int localEditorType = -1;
-        if (self.cameraEditor.isVisible()) {
-            localEditorType = 0;
-        } else if (self.replayEditor.isVisible()) {
-            localEditorType = CameraKeyframeSync.replayEditorType(self.replayEditor);
-        } else if (self.actionEditor.isVisible()) {
-            localEditorType = 2;
-        }
-        if (localEditorType < 0) {
-            return;
-        }
-        for (Map.Entry<UUID, TogetherClientNetwork.CursorPosition> entry : TogetherClientNetwork.playerCursors.entrySet()) {
-            int[] xy;
-            Object xyObj;
-            UUID uuid = entry.getKey();
-            TogetherClientNetwork.CursorPosition pos = entry.getValue();
-            if (pos.editorType != localEditorType
-                    && !CameraKeyframeSync.isReplayEditorType(pos.editorType)
-                    && !CameraKeyframeSync.isReplayEditorType(localEditorType)
-                    && !CameraKeyframeSync.isCameraKeyframeEditorType(pos.editorType)
-                    && !CameraKeyframeSync.isCameraKeyframeEditorType(localEditorType)) continue;
-            Integer col = TogetherClientNetwork.playerColors.get(uuid);
-            int color = (col != null ? col : 0xFFFFFF) | 0xFF000000;
-            if (pos.currentTick < 0.0f && pos.currentRow < 0.0f) continue;
-            int screenX = -1;
-            int screenY = -1;
-            boolean shouldRender = false;
-            if (localEditorType == 0 && self.cameraEditor.clips != null) {
-                xy = this.together_screenFromClips(self.cameraEditor.clips, pos.currentTick, pos.currentRow);
-                if (xy != null && self.cameraEditor.clips.area.isInside(xy[0], xy[1])) {
-                    screenX = xy[0];
-                    screenY = xy[1];
-                    shouldRender = true;
-                }
-            } else if (localEditorType == 1 && self.replayEditor.keyframeEditor != null && self.replayEditor.keyframeEditor.view != null && (xyObj = self.replayEditor.keyframeEditor.view.getGraph()) instanceof UIKeyframeDopeSheet) {
-                Integer frozen;
-                UIKeyframeDopeSheet ds = (UIKeyframeDopeSheet)xyObj;
-                if (self.getData() != null) {
-                    boolean remoteOnSameReplay;
-                    Replay localReplay = self.replayEditor.getReplay();
-                    int localReplayIdx = ReplayIndexes.identityReplayIndex(((Film)self.getData()).replays.getList(), localReplay);
-                    Map<Integer, List<UUID>> selMap = TogetherClientNetwork.replaySelections.get(((Film)self.getData()).getId());
-                    boolean bl = remoteOnSameReplay = selMap != null && localReplayIdx >= 0 && selMap.containsKey(localReplayIdx) && selMap.get(localReplayIdx).contains(uuid);
-                    if (!remoteOnSameReplay) continue;
-                }
-                screenX = self.replayEditor.keyframeEditor.view.toGraphX((double)pos.currentTick);
-                List<String> allIds = ((ITogetherReplaysEditor)self.replayEditor).together_getAllSheetIds();
-                int canonical = (int)pos.currentRow;
-                float frac = pos.currentRow - (float)canonical;
-                boolean resolved = false;
-                if (canonical >= 0 && canonical < allIds.size()) {
-                    String targetId = allIds.get(canonical);
-                    List vis = ds.getSheets();
-                    for (int vi = 0; vi < vis.size(); ++vi) {
-                        if (!((UIKeyframeSheet)vis.get((int)vi)).id.equals(targetId)) continue;
-                        screenY = ds.getDopeSheetY(vi) + (int)((double)frac * ds.getTrackHeight());
-                        this.together_lastReplayCursorScreenY.put(uuid, screenY);
-                        resolved = true;
-                        break;
-                    }
-                }
-                if (!resolved && (frozen = this.together_lastReplayCursorScreenY.get(uuid)) != null) {
-                    screenY = frozen;
-                }
-                if (screenY >= 0 && self.replayEditor.keyframeEditor.view.area.isInside(screenX, screenY)) {
-                    shouldRender = true;
-                }
-            } else if (localEditorType == 2 && self.actionEditor.clips != null && (xy = this.together_screenFromClips(self.actionEditor.clips, pos.currentTick, pos.currentRow)) != null && self.actionEditor.clips.area.isInside(xy[0], xy[1])) {
-                screenX = xy[0];
-                screenY = xy[1];
-                shouldRender = true;
-            }
-            if (!shouldRender || screenX < 0 || screenY < 0) continue;
-            context.batcher.icon(Icons.CURSOR, color, (float)screenX, (float)screenY);
-        }
-    }
-
-    @Unique
-    private int[] together_screenFromClips(UIClips clips, float tick, float row) {
-        int screenX = clips.toGraphX((int)tick);
-        int layer = (int)row;
-        float frac = row - (float)layer;
-        int screenY = clips.toLayerY(layer) + (int)(frac * 20.0f);
-        return new int[]{screenX, screenY};
-    }
-
-    @Unique
-    private void renderRemotePlayheadLines(UIFilmPanel self, UIContext context) {
-        if (!CameraKeyframeSync.hasCameraKeyframeEditor(self)) {
-            return;
-        }
-        if (TogetherClientNetwork.playerCursors.isEmpty()) {
-            return;
-        }
-        if (self.getData() == null) {
-            return;
-        }
-        UIClips activeClips = null;
-        int activeEditorType = -1;
-        if (self.cameraEditor.isVisible() && self.cameraEditor.clips != null) {
-            activeClips = self.cameraEditor.clips;
-            activeEditorType = 0;
-        } else if (self.actionEditor.isVisible() && self.actionEditor.clips != null) {
-            activeClips = self.actionEditor.clips;
-            activeEditorType = 2;
-        } else if (self.replayEditor.isVisible() && self.replayEditor.keyframeEditor != null && self.replayEditor.keyframeEditor.view != null) {
-            for (Map.Entry<UUID, TogetherClientNetwork.CursorPosition> entry : TogetherClientNetwork.playerCursors.entrySet()) {
-                UUID uuid = entry.getKey();
-                if (MinecraftClient.getInstance().player != null && uuid.equals(MinecraftClient.getInstance().player.getUuid())) continue;
-                TogetherClientNetwork.CursorPosition pos = entry.getValue();
-                Integer col = TogetherClientNetwork.playerColors.get(uuid);
-                if (col == null) continue;
-                int lineColor = Colors.setA((int)(col | 0xFF000000), (float)0.25f);
-                if (!CameraKeyframeSync.editorTypesMatch(pos.editorType, CameraKeyframeSync.replayEditorType(self.replayEditor))) continue;
-                int screenX = self.replayEditor.keyframeEditor.view.toGraphX((double)pos.playheadTick);
-                Area viewArea = self.replayEditor.keyframeEditor.view.area;
-                if (screenX < viewArea.x || screenX > viewArea.ex()) continue;
-                context.batcher.box((float)screenX, (float)viewArea.y, (float)(screenX + 2), (float)viewArea.ey(), lineColor);
-            }
-            return;
-        }
-        if (activeClips == null) {
-            return;
-        }
-        for (Map.Entry<UUID, TogetherClientNetwork.CursorPosition> entry : TogetherClientNetwork.playerCursors.entrySet()) {
-            Integer col;
-            UUID uuid = entry.getKey();
-            if (MinecraftClient.getInstance().player != null && uuid.equals(MinecraftClient.getInstance().player.getUuid())) continue;
-            TogetherClientNetwork.CursorPosition pos = entry.getValue();
-            if (!CameraKeyframeSync.shouldUseClipRenderer(pos.editorType, activeEditorType) || (col = TogetherClientNetwork.playerColors.get(uuid)) == null) continue;
-            int lineColor = Colors.setA((int)(col | 0xFF000000), (float)0.25f);
-            int screenX = activeClips.toGraphX(pos.playheadTick);
-            Area clipsArea = activeClips.area;
-            if (screenX < clipsArea.x || screenX > clipsArea.ex()) continue;
-            context.batcher.box((float)screenX, (float)clipsArea.y, (float)(screenX + 2), (float)clipsArea.ey(), lineColor);
-        }
     }
 
     /* ---- FS2 keyframe collaboration helpers ------------------------------------------- */
@@ -750,7 +531,9 @@ public class UIFilmPanelMixin {
             int[] nArray;
             int n3;
             TogetherClientNetwork.CursorPosition cursorPosition = entry.getValue();
-            if (!CameraKeyframeSync.editorTypesMatch(n2, cursorPosition.editorType) || cursorPosition.currentTick < 0.0f || cursorPosition.currentRow < 0.0f || !CameraKeyframeSync.shouldUseReplaySelectionFilter(map, n, entry.getKey()) || (n3 = together_fs2VisibleSheetIndex(uIFilmPanel, uIKeyframeDopeSheet.getSheets(), (int)cursorPosition.currentRow)) < 0 || (nArray = CameraKeyframeSync.screenFromKeyframes(uIFilmPanel.replayEditor.keyframeEditor.view, uIKeyframeDopeSheet, cursorPosition.currentTick, f = (float)n3 + (cursorPosition.currentRow - (float)((int)cursorPosition.currentRow)))) == null) continue;
+            /* The local player's own head is the real mouse pointer BBS already draws; painting it
+             * as a remote one puts a second arrow on the sheet. */
+            if (CameraKeyframeSync.isLocalPlayer(entry.getKey()) || !CameraKeyframeSync.editorTypesMatch(n2, cursorPosition.editorType) || cursorPosition.currentTick < 0.0f || cursorPosition.currentRow < 0.0f || !CameraKeyframeSync.shouldUseReplaySelectionFilter(map, n, entry.getKey()) || (n3 = together_fs2VisibleSheetIndex(uIFilmPanel, uIKeyframeDopeSheet.getSheets(), (int)cursorPosition.currentRow)) < 0 || (nArray = CameraKeyframeSync.screenFromKeyframes(uIFilmPanel.replayEditor.keyframeEditor.view, uIKeyframeDopeSheet, cursorPosition.currentTick, f = (float)n3 + (cursorPosition.currentRow - (float)((int)cursorPosition.currentRow)))) == null) continue;
             Integer n4 = TogetherClientNetwork.playerColors.get(entry.getKey());
             int n5 = (n4 == null ? 0xFFFFFF : n4) | 0xFF000000;
             uIContext.batcher.icon(Icons.CURSOR, n5, (float)nArray[0], (float)nArray[1]);

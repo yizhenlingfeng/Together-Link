@@ -13,6 +13,7 @@ import mchorse.bbs_mod.utils.Pair;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.UIKeyframeSheet;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.UIKeyframes;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.graphs.IUIKeyframeGraph;
+import mchorse.bbs_mod.ui.framework.elements.input.keyframes.graphs.UIKeyframeDopeSheet;
 import mchorse.bbs_mod.ui.film.utils.keyframes.UIFilmKeyframes;
 import mchorse.bbs_mod.utils.clips.Clip;
 import mchorse.bbs_mod.utils.keyframes.Keyframe;
@@ -625,6 +626,38 @@ public final class KeyframeLockClient
         return owner == null ? List.of() : KeyframeLockData.rangesFor(owner, sheet.channel.getId());
     }
 
+    /**
+     * How a lock record names a channel on the wire, and how the client matches it back.
+     *
+     * <p>The dope sheet's sheet id is not the channel id: a replay sheet's id is built per replay
+     * (so duplicating a replay yields a new id for the same channel), while a lock stores the
+     * channel id it was created on. Comparing the two made every lock on a duplicated or pasted
+     * replay miss, so the mask covered the wrong rows and the wrong width.</p>
+     */
+    public static String channelKey(UIKeyframeSheet sheet)
+    {
+        if (sheet == null || sheet.channel == null)
+        {
+            return null;
+        }
+
+        String id = sheet.channel.getId();
+
+        return id == null || id.isEmpty() ? sheet.id : id;
+    }
+
+    public static List<KeyframeLockData.Range> rangesForSheet(UIKeyframeSheet sheet, String channelKey)
+    {
+        if (sheet == null || sheet.channel == null)
+        {
+            return List.of();
+        }
+
+        ValueGroup owner = KeyframeLockData.ownerOf(sheet.channel);
+
+        return owner == null ? List.of() : KeyframeLockData.rangesFor(owner, channelKey == null ? channelKey(sheet) : channelKey);
+    }
+
     /* Local enforcement */
 
     /** Whether a key of a sheet sits inside a lock. */
@@ -739,16 +772,34 @@ public final class KeyframeLockClient
 
     public static boolean isSheetVisible(UIKeyframes view, UIKeyframeSheet sheet)
     {
-        return view != null && sheet != null && view.getGraph() != null
-            && view.getGraph().getSheet(sheet.id) == sheet;
+        if (view == null || sheet == null || view.getGraph() == null)
+        {
+            return false;
+        }
+
+        /* A row that is folded under a collapsed section keeps its id, so the id lookup alone
+         * reports it as drawn. Ask the dope sheet which rows it actually laid out: the row
+         * cache it fills while scrolling is the same list it paints, which keeps the lock mask
+         * on the very rows the keyframes were drawn on. */
+        UIKeyframeDopeSheet dopeSheet = view.getDopeSheet();
+
+        if (dopeSheet != null && dopeSheet.getSheets().contains(sheet))
+        {
+            return dopeSheet.getDopeSheetY(sheet) != dopeSheet.getDopeSheetY();
+        }
+
+        return view.getGraph().getSheet(sheet.id) == sheet;
     }
 
     /**
      * Pixel {@code [y, height]} of a sheet row.
      *
-     * <p>The dope sheet stacks every channel as its own row. The single-channel curve graph shows
-     * one channel, so its lane is the whole plot below the tick ruler: the height covers the row
-     * and the y is clamped into the graph area by the caller.</p>
+     * <p>The dope sheet stacks every channel as its own row and shifts them for collapsed
+     * sections, so the row's own cached offset is the only correct source. Reading a row index
+     * and calling {@code getDopeSheetY(index)} lands on the wrong row as soon as one section is
+     * folded, which is what put the lock mask on top of the neighbouring rows. The
+     * single-channel curve graph shows one channel, so its lane is the whole plot below the
+     * tick ruler.</p>
      */
     public static int[] row(UIKeyframes view, UIKeyframeSheet sheet)
     {
@@ -830,9 +881,11 @@ public final class KeyframeLockClient
 
             for (KeyframeLockData lock : locks)
             {
+                String key = channelKey(sheet);
+
                 for (KeyframeLockData.Range range : lock.ranges())
                 {
-                    if (!range.channel().equals(sheet.channel.getId()))
+                    if (!range.channel().equals(key))
                     {
                         continue;
                     }

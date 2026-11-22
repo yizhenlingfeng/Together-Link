@@ -418,7 +418,7 @@ public final class CameraKeyframeSync {
         }
     }
 
-    private static boolean isLocalPlayer(UUID uUID) {
+    public static boolean isLocalPlayer(UUID uUID) {
         AbstractClientPlayerEntity class_7462 = MinecraftClient.getInstance().player;
         return class_7462 != null && uUID.equals(class_7462.getUuid());
     }
