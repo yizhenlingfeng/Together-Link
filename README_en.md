@@ -13,7 +13,7 @@ Together Link (mod ID: `bbs_together`) is a multiplayer collaboration extension 
 | Universal | 1.20.1 – 1.20.4 | 17+ | >= 0.15.6 | >= 2.7-1.20.1 | Primary |
 | 1.21.11 compatibility | 1.21.11 | 21+ | >= 0.19.3 | 2.7-1.21.11 | Experimental |
 
-Current version: **2.1**. Fabric API is required; licensed under MIT.
+Current version: **2.1.1**. Fabric API is required; licensed under MIT.
 
 ## Feature overview
 
@@ -131,14 +131,14 @@ Feature domains: `morph`, `film`, `record`, `model_blocks`, `particles`, `model_
 | Step | Action |
 |---|---|
 | 1 | Install Minecraft 1.20.1 or 1.20.4, Fabric Loader, Fabric API, and the matching BBS FS version |
-| 2 | Put `together-link-2.1-1.20.1-1.20.4.jar` into the `mods/` folder on both client and server |
+| 2 | Put `together-link-2.1.1-1.20.1-1.20.4.jar` into the `mods/` folder on both client and server |
 | 3 | Start the server, then run `/bbsop <player> 2` from the console or as OP to set up an admin |
 | 4 | Connect all clients to the same server; client and server must run the same version |
 | 5 | Open the BBS dashboard to start collaborating |
 
 > Updating only the client has no effect: asset paths, permissions, CAS, tombstones, co-op recording locks, and other server-side checks all run on the server.
 >
-> The 1.21.11 compatibility build is installed the same way, but requires `together-link-2.1-1.21.11.jar` and BBS `2.7-1.21.11`. The 1.20.x and 1.21.11 builds are not interchangeable.
+> The 1.21.11 compatibility build is installed the same way, but requires `together-link-2.1.1-1.21.11.jar` and BBS `2.7-1.21.11`. The 1.20.x and 1.21.11 builds are not interchangeable.
 
 ## Configuration
 
@@ -178,7 +178,7 @@ Config file: `config/bbs/settings/bbs_together.json`.
 | Command | Description |
 |---|---|
 | `.\gradlew.bat build` | Build the universal artifact (1.20.1 / 1.20.4) |
-| `build/libs/together-link-2.1-1.20.1-1.20.4.jar` | Primary release artifact |
+| `build/libs/together-link-2.1.1-1.20.1-1.20.4.jar` | Primary release artifact |
 | `.\gradlew.bat build "-Pmcver=1.20.4"` | Compile/run verification for 1.20.4 only; the artifact has a `-verify` suffix and is not released |
 | `.\gradlew.bat build12111` | Build the experimental 1.21.11 compatibility artifact (separate release) |
 | `.\gradlew.bat runClient12111` | Start the 1.21.11 dev client (`run-1.21.11-client/`) |
@@ -196,7 +196,7 @@ Build tooling pins Loom to `1.15.5` to avoid build differences caused by snapsho
 .\gradlew.bat runClient12111B '-PjoinServer=127.0.0.1:25565'
 ```
 
-> **1.21.11 compatibility build (experimental):** This is a separate artifact from the 1.20.x primary release. It reuses the common 1.20 sources and adapts networking, rendering, and Mixin APIs through the thin `src/main/java-1.21.11` and `src/client/java-1.21.11` overlays. Compilation, dedicated-server join, two-client join, a 9 MB asset transfer, and ingress/egress limiting have been verified; 30-minute sessions, sustained synchronization, and lock contention have not been stress-tested, and world saves are not guaranteed to interoperate with 1.20.x. Before building, publish BBS `2.7-1.21.11` from `lib/bbs-fs-1.21.11` to mavenLocal. Test record: [1.21.11 test record](docs/12111-p5-checkpoint.md).
+> **1.21.11 compatibility build (experimental):** This is a separate artifact from the 1.20.x primary release. It reuses the common 1.20 sources and adapts networking, rendering, and Mixin APIs through the thin `src/main/java-1.21.11` and `src/client/java-1.21.11` overlays. Compilation, dedicated-server join, two-client join, a 9 MB asset transfer, and ingress/egress limiting have been verified; 30-minute sessions, sustained synchronization, and lock contention have not been stress-tested, and world saves are not guaranteed to interoperate with 1.20.x. Before building, publish BBS `2.7-1.21.11` from `lib/bbs-fs-1.21.11` to mavenLocal. Test record: [1.20.1 and 1.20.4 dual-target plan](docs/计划表-1.20.1与1.20.4双版本.md).
 
 ## Project structure
 
@@ -213,6 +213,23 @@ Build tooling pins Loom to `1.15.5` to avoid build differences caused by snapsho
 | `src/client/resources/bbs-together.client.mixins.json` | Client mixin config |
 
 ## Changelog
+
+### v2.1.1
+
+#### Fixed
+
+- In the replay editor, another player's cursor sometimes appeared twice and on the wrong track. The same cursor-sync path was attached twice to the film panel's render hook: the older copy sent the position using the UIClips and keyframe-editor coordinates and rounded the row to whole layers, while the newer copy converted the row to a whole-track index and sent it again. Positions are merged per player UUID, so the two differently rounded targets overwrote each other every frame; the interpolated head jittered, jumped to the wrong row, and the old path also drew its own arrow. Cursor sending and drawing now go through a single path that always uses the whole-track index, and remote-cursor rendering skips the local player so your own arrow is not painted a second time as someone else's pointer.
+- The keyframe lock mask was drawn on neighbouring tracks with the wrong width, especially after collapsing or expanding a section. There were two causes:
+  - The mask's row position used a sheet's visible index where an index-based lookup was expected. A collapsed section and its header each take a row, so indices and rows drift apart and the mask lands on the neighbouring tracks. The mask now reads the same row cache the keyframes themselves are drawn with, and visibility is decided from that cache, so collapsed rows are no longer treated as visible and boxed.
+  - The mask matched locks by sheet id, but a replay sheet's id is generated with the replay and a duplicated or pasted replay gets a new one, while a lock stores the channel id it was created on. After a dupe the two never matched, so the mask's width and covered tracks broke. Matching now uses the channel id for both drawing and click hit-testing.
+
+#### Verified
+
+- Builds pass for all three targets: 1.20.1, 1.20.4, 1.21.11.
+
+#### Compatibility
+
+- Client-side behaviour only; the server does not need updating. The network protocol version is unchanged and compatible with v2.1.
 
 ### v2.1
 
