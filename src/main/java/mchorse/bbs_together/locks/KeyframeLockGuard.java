@@ -185,9 +185,9 @@ public final class KeyframeLockGuard
      * releasing one's own lock leaves somebody else's in place, while a payload that quietly drops
      * the other one is refused.
      *
-     * <p>A payload without the lock key at all releases every record of the owner — that is the
-     * shape {@code KeyframeLockClient#unlock} sends once the last record is gone, and refusing it
-     * made the last lock on an owner impossible to release for everybody.</p>
+     * <p>A payload without the lock key releases every record of the owner. That is what the client
+     * sends once its last record is removed, so refusing it kept the last lock on an owner alive for
+     * everybody, its creator and level 2 included.</p>
      */
     private static boolean keepsLocks(ServerPlayerEntity player, List<KeyframeLockData> stored, BaseType payload)
     {
