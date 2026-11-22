@@ -31,10 +31,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * from a sync path and compares only the locked slices of the incoming channel with
  * the branch working copy, so unrelated keyframe edits keep flowing.
  *
- * <p>Creating, changing or removing a lock is level-2 only, exactly like the clip
- * and film locks. Full film saves keep the server's whole channel when it has a lock,
- * because a serialized replacement does not preserve object identity and could move a
- * locked key out of its range while leaving a modified copy behind.</p>
+ * <p>Creating a lock needs level 1 (an editor), and removing one needs the record's owner or
+ * level 2 — see {@link #mayManageLocks}. Full film saves keep the server's whole channel when
+ * it has a lock, because a serialized replacement does not preserve object identity and could
+ * move a locked key out of its range while leaving a modified copy behind.</p>
  */
 public final class KeyframeLockGuard
 {
@@ -155,7 +155,7 @@ public final class KeyframeLockGuard
         /* A keyframe lock only guards its own owner. An owner that holds none takes an ordinary
          * payload as it comes: whole-clip syncs carry no keyframe lock at all, and refusing them
          * here refused every clip lock and clip edit of a level-1 editor. */
-        if (!stored.isEmpty() && !keepsLocks(stored, payload) && !BbsOpManager.canManage(player))
+        if (!stored.isEmpty() && !keepsLocks(stored, payload) && !mayManageLocks(player, stored))
         {
             return deny(player);
         }
@@ -752,6 +752,35 @@ public final class KeyframeLockGuard
         {
             return -1;
         }
+    }
+
+    /**
+     * Who may change or remove a lock record. A level-2 admin always may; otherwise a
+     * level-1 editor may release the locks they created themselves, which is the whole
+     * point of storing the owner. Locks without an owner (worlds saved before the field
+     * existed) stay admin-only, so no record can be removed by whoever happens to pass by.
+     */
+    private static boolean mayManageLocks(ServerPlayerEntity player, List<KeyframeLockData> stored)
+    {
+        if (BbsOpManager.canManage(player))
+        {
+            return true;
+        }
+
+        if (!BbsOpManager.canOperateLocks(player))
+        {
+            return false;
+        }
+
+        for (KeyframeLockData lock : stored)
+        {
+            if (lock.isOwnedBy(player.getUuid()))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static boolean deny(ServerPlayerEntity player)
