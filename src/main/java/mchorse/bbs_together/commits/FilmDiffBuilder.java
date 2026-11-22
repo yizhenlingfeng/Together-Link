@@ -864,7 +864,7 @@ public final class FilmDiffBuilder
      *
      * @return pairs of {@code [oldIndex, newIndex]}
      */
-    public static List<int[]> matchClips(List<MapType> oldClips, List<MapType> newClips)
+    private static List<int[]> matchClips(List<MapType> oldClips, List<MapType> newClips)
     {
         List<int[]> pairs = new ArrayList<>();
         boolean[] usedOld = new boolean[oldClips.size()];

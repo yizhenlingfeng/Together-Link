@@ -62,13 +62,13 @@ public final class ReadOnlyOverlay
 
     /** Variant for surfaces that stay interactive while looking locked: only right-clicks
      * (context menus) are swallowed, left-click selection and scrolling pass through. */
-    public static UIElement createClickThrough(String domain)
+    private static UIElement createClickThrough(String domain)
     {
         return createClickThrough(() -> !BbsOpClientState.canEdit(domain));
     }
 
     /** Same, for a lock that is not a plain domain (for example one asset lock). */
-    public static UIElement createClickThrough(BooleanSupplier locked)
+    private static UIElement createClickThrough(BooleanSupplier locked)
     {
         return new UIElement()
         {
@@ -107,12 +107,6 @@ public final class ReadOnlyOverlay
     }
 
     /** Attaches one shield per {@code boundTo} element, in parallel with {@code slots}. */
-    public static void ensureShieldsAttached(UIElement parent, UIElement[] slots, String domain, UIElement... boundTo)
-    {
-        ensureShieldsAttached(parent, slots, () -> !BbsOpClientState.canEdit(domain), boundTo);
-    }
-
-    /** Same, for a lock that is not a plain domain (for example one asset lock). */
     public static void ensureShieldsAttached(UIElement parent, UIElement[] slots, BooleanSupplier locked, UIElement... boundTo)
     {
         for (int i = 0; i < boundTo.length; i++)
@@ -127,13 +121,7 @@ public final class ReadOnlyOverlay
      * plain 100%-sized child would just become another stacked row instead of covering the
      * widgets.
      */
-    public static void ensureShieldAttached(UIElement parent, UIElement[] slots, int slot, String domain, UIElement boundTo)
-    {
-        ensureShieldAttached(parent, slots, slot, () -> !BbsOpClientState.canEdit(domain), boundTo);
-    }
-
-    /** Same, for a lock that is not a plain domain (for example one asset lock). */
-    public static void ensureShieldAttached(UIElement parent, UIElement[] slots, int slot, BooleanSupplier locked, UIElement boundTo)
+    private static void ensureShieldAttached(UIElement parent, UIElement[] slots, int slot, BooleanSupplier locked, UIElement boundTo)
     {
         if (slots[slot] == null)
         {

@@ -4,7 +4,6 @@ import mchorse.bbs_together.compat.PlayerCompat;
 
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
@@ -12,7 +11,6 @@ import java.nio.file.FileVisitResult;
 import java.nio.file.FileVisitor;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
-import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
@@ -333,11 +331,11 @@ public class TogetherServerNetwork {
     private static final Map<UUID, Map<String, PendingUpload>> pendingUploadAggregates = new ConcurrentHashMap<UUID, Map<String, PendingUpload>>();
     private static final long UPLOAD_AGGREGATE_WINDOW_MS = 3000L;
 
-    public static long maxAssetBytes() {
+    private static long maxAssetBytes() {
         return 0x80000000L;
     }
 
-    public static long syncMaxBytes() {
+    private static long syncMaxBytes() {
         int mb = TogetherSettings.getAssetSyncMaxMb();
         return mb <= 0 ? 0L : (long)mb * 1024L * 1024L;
     }
@@ -367,7 +365,7 @@ public class TogetherServerNetwork {
         FilmBranchStore.save(filmId, branch);
     }
 
-    public static void sendFilmBranchState(MinecraftServer server, ServerPlayerEntity player, String filmId) {
+    private static void sendFilmBranchState(MinecraftServer server, ServerPlayerEntity player, String filmId) {
         if (filmId == null || filmId.isEmpty()) {
             return;
         }
@@ -403,7 +401,7 @@ public class TogetherServerNetwork {
     }
 
     /** Record that the full film for this player/film/branch is already on the wire. */
-    public static void markBranchStateDelivered(ServerPlayerEntity player, String filmId, String branch) {
+    private static void markBranchStateDelivered(ServerPlayerEntity player, String filmId, String branch) {
         if (player == null || filmId == null || filmId.isEmpty()) {
             return;
         }
@@ -1005,7 +1003,7 @@ public class TogetherServerNetwork {
         });
     }
 
-    public static void broadcastReplayFormLocks(MinecraftServer server, String filmId) {
+    private static void broadcastReplayFormLocks(MinecraftServer server, String filmId) {
         ArrayList<Map.Entry<UUID, FormLockData>> entries = new ArrayList<Map.Entry<UUID, FormLockData>>();
         for (Map.Entry<UUID, FormLockData> entry : playerFormLocks.entrySet()) {
             if (!entry.getValue().filmId.equals(filmId)) continue;
@@ -1549,7 +1547,7 @@ public class TogetherServerNetwork {
     private static void enqueueAssetSend(MinecraftServer server, ServerPlayerEntity player, AssetSendTask task) {
         UUID uuid = player.getUuid();
         LinkedBlockingQueue queue = assetSendQueues.computeIfAbsent(uuid, k -> new LinkedBlockingQueue());
-        if (queue.size() >= 4096) {
+        if (queue.size() >= ASSET_QUEUE_MAX) {
             assetPendingDropped.incrementAndGet();
             TogetherServerNetwork.rejectAssetSend(server, player, task.relativePath, "queue_full");
             return;
@@ -2120,7 +2118,7 @@ public class TogetherServerNetwork {
     }
 
     /** Refuse a film write for a player the film's lock does not allow; says why once. */
-    public static boolean denyLockedFilm(MinecraftServer server, ServerPlayerEntity player, String filmId) {
+    private static boolean denyLockedFilm(MinecraftServer server, ServerPlayerEntity player, String filmId) {
         if (AssetLockManager.canEdit(player.getUuid(), AssetLockType.FILM, filmId)) {
             return false;
         }
@@ -3027,7 +3025,7 @@ public class TogetherServerNetwork {
                 return;
             }
             for (Map.Entry<String, PendingUpload> entry : models.entrySet()) {
-                if (!forceAll && now - entry.getValue().lastTime < 3000L) continue;
+                if (!forceAll && now - entry.getValue().lastTime < UPLOAD_AGGREGATE_WINDOW_MS) continue;
                 flushedModels.add(entry.getKey());
                 flushedData.add(entry.getValue());
             }
@@ -3053,7 +3051,7 @@ public class TogetherServerNetwork {
         }
     }
 
-    public static void sweepUploadAggregates(MinecraftServer server) {
+    private static void sweepUploadAggregates(MinecraftServer server) {
         if (pendingUploadAggregates.isEmpty()) {
             return;
         }
@@ -3275,7 +3273,7 @@ public class TogetherServerNetwork {
         }
     }
 
-    public static void broadcastAssetLocks(MinecraftServer server) {
+    private static void broadcastAssetLocks(MinecraftServer server) {
         if (server == null) {
             return;
         }

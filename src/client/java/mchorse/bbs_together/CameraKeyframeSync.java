@@ -60,20 +60,8 @@ public final class CameraKeyframeSync {
         return 11;
     }
 
-    public static boolean isReplayEditorType(int n) {
-        return n == 1 || n == 11 || n == 12 || n == 13 || n == 16 || n == 17;
-    }
-
-    public static boolean isCameraKeyframeEditorType(int n) {
-        return n == 10 || n == 14 || n == 15;
-    }
-
     public static boolean editorTypesMatch(int n, int n2) {
         return n == n2;
-    }
-
-    public static boolean shouldUseClipRenderer(int n, int n2) {
-        return n == n2 || n == 0 && n2 == 0 || n == 2 && n2 == 2;
     }
 
     public static boolean shouldUseReplaySelectionFilter(Map<Integer, List<UUID>> map, int n, UUID uUID) {
@@ -114,14 +102,14 @@ public final class CameraKeyframeSync {
         return null;
     }
 
-    public static int cameraKeyframeEditorType(UIFilmPanel uIFilmPanel) {
+    private static int cameraKeyframeEditorType(UIFilmPanel uIFilmPanel) {
         if (uIFilmPanel == null || uIFilmPanel.cameraEditor == null) {
             return -1;
         }
         return CameraKeyframeSync.cameraKeyframeEditorType(uIFilmPanel.cameraEditor);
     }
 
-    public static int cameraKeyframeEditorType(UIClipsPanel uIClipsPanel) {
+    private static int cameraKeyframeEditorType(UIClipsPanel uIClipsPanel) {
         UIClip<?> uIClip = CameraKeyframeSync.getClipPanel(uIClipsPanel);
         if (uIClip instanceof UIKeyframeClip) {
             UIKeyframeClip clip = (UIKeyframeClip)uIClip;
@@ -172,23 +160,6 @@ public final class CameraKeyframeSync {
         }
     }
 
-    public static int currentEditorType(UIFilmPanel uIFilmPanel) {
-        int n = CameraKeyframeSync.cameraKeyframeEditorType(uIFilmPanel);
-        if (n >= 0) {
-            return n;
-        }
-        if (uIFilmPanel != null && uIFilmPanel.cameraEditor != null && uIFilmPanel.cameraEditor.isVisible()) {
-            return 0;
-        }
-        if (uIFilmPanel != null && uIFilmPanel.replayEditor != null && uIFilmPanel.replayEditor.isVisible()) {
-            return CameraKeyframeSync.replayEditorType(uIFilmPanel.replayEditor);
-        }
-        if (uIFilmPanel != null && uIFilmPanel.actionEditor != null && uIFilmPanel.actionEditor.isVisible()) {
-            return 2;
-        }
-        return -1;
-    }
-
     public static void setCameraKeyframeHighlights(UIFilmPanel uIFilmPanel) {
         UIKeyframeDopeSheet uIKeyframeDopeSheet;
         UIKeyframes uIKeyframes;
@@ -204,7 +175,7 @@ public final class CameraKeyframeSync {
         }
     }
 
-    public static float[] tickRowFromKeyframes(UIKeyframeEditor uIKeyframeEditor, int n, int n2) {
+    private static float[] tickRowFromKeyframes(UIKeyframeEditor uIKeyframeEditor, int n, int n2) {
         UIKeyframes uIKeyframes;
         UIKeyframes uIKeyframes2 = uIKeyframes = uIKeyframeEditor == null ? null : uIKeyframeEditor.view;
         if (uIKeyframes == null || !CameraKeyframeSync.areaForKeyframes(uIKeyframes).isInside(n, n2)) {

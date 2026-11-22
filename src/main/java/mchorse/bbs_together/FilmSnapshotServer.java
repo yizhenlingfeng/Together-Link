@@ -37,7 +37,6 @@ public final class FilmSnapshotServer {
     private static final ConcurrentHashMap<UUID, String> ACTIVE_FILM_EDITORS = new ConcurrentHashMap();
     private static final ConcurrentHashMap<UUID, CompressedServerPacketCrusher> SNAPSHOT_CRUSHERS = new ConcurrentHashMap();
     private static final ConcurrentHashMap<String, Long> RECORDING_BASELINE_ACCEPTED_AT = new ConcurrentHashMap();
-    private static final long RECORDING_BASELINE_DEDUP_MS = 2000L;
     private static volatile boolean serverReceiversRegistered;
 
     private FilmSnapshotServer() {

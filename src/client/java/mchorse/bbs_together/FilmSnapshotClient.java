@@ -27,8 +27,6 @@ import org.slf4j.LoggerFactory;
 
 public final class FilmSnapshotClient {
     private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/FilmSnapshotClient");
-    private static final long CLOSE_SUPPRESS_MS = 5000L;
-    private static final long SMALL_REENTER_APPEAR_SKIP_MS = 1500L;
     private static volatile boolean clientReceiversRegistered;
     private static volatile String closeSuppressFilmId;
     private static volatile long closeSuppressUntil;
@@ -71,7 +69,7 @@ public final class FilmSnapshotClient {
         TogetherClientNetworking.send((Identifier)FilmChannels.SERVER_FILM_JOIN_REQUEST, (PacketByteBuf)class_25402);
     }
 
-    public static void sendFilmLeaveSnapshot(String string, Film film) {
+    private static void sendFilmLeaveSnapshot(String string, Film film) {
         if (!TogetherClientNetwork.isConnected() || MinecraftClient.getInstance().player == null || string == null || string.isEmpty() || film == null) {
             return;
         }
@@ -181,7 +179,7 @@ public final class FilmSnapshotClient {
         return false;
     }
 
-    public static void markCloseSaveBroadcastSuppressed(String string) {
+    private static void markCloseSaveBroadcastSuppressed(String string) {
         closeSuppressFilmId = string == null ? "" : string;
         closeSuppressUntil = System.currentTimeMillis() + 5000L;
     }

@@ -47,11 +47,6 @@ public final class ReplayStructureRecovery
         return CLIENT_REPLAY_STRUCTURE;
     }
 
-    public static int getMaxStructureReplays()
-    {
-        return MAX_STRUCTURE_REPLAYS;
-    }
-
     /**
      * Maps each replay of {@code before} to its position in {@code after}. Identity is compared
      * with {@code !=} on purpose: {@code Replay.equals} compares content, and a film full of

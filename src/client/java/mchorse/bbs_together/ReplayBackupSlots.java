@@ -17,7 +17,6 @@ import org.slf4j.LoggerFactory;
 
 public final class ReplayBackupSlots {
     private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/ReplayBackupSlots");
-    private static final int BACKUP_SLOTS = 10;
     private static final Map<String, Integer> BACKUP_SLOT_BY_FILM = new ConcurrentHashMap<String, Integer>();
 
     private ReplayBackupSlots() {

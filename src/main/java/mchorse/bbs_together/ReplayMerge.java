@@ -55,7 +55,7 @@ public final class ReplayMerge {
         }
     }
 
-    public static void mergeReplayKeyframes(ReplayKeyframes replayKeyframes, BaseType baseType) {
+    private static void mergeReplayKeyframes(ReplayKeyframes replayKeyframes, BaseType baseType) {
         if (replayKeyframes == null || baseType == null || !baseType.isMap()) {
             return;
         }
@@ -64,7 +64,7 @@ public final class ReplayMerge {
         replayKeyframes.copyOver(replayKeyframes2, 0);
     }
 
-    public static void mergeFormProperties(FormProperties formProperties, BaseType baseType) {
+    private static void mergeFormProperties(FormProperties formProperties, BaseType baseType) {
         if (formProperties == null || baseType == null || !baseType.isMap()) {
             return;
         }
@@ -88,7 +88,7 @@ public final class ReplayMerge {
         }
     }
 
-    public static void mergeActions(Clips clips, BaseType baseType) {
+    private static void mergeActions(Clips clips, BaseType baseType) {
         if (clips == null || baseType == null || !baseType.isList()) {
             return;
         }

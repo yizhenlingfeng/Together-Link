@@ -2351,7 +2351,7 @@ public class TogetherClientNetwork {
      * downloaded nor uploaded. The server still advertises such files (so the client can show
      * them as "too large" instead of hiding them), but no bytes ever travel for them. 0 means
      * "no ceiling". */
-    public static long clientMaxAssetBytes() {
+    private static long clientMaxAssetBytes() {
         int mb = serverAssetMaxMb >= 0 ? serverAssetMaxMb : TogetherSettings.getAssetSyncMaxMb();
         if (mb <= 0) {
             return Long.MAX_VALUE;
@@ -2374,7 +2374,7 @@ public class TogetherClientNetwork {
      * BBS list the entry, while {@code OversizedAssets} makes the UI paint it dimmed with
      * {@code File too large 路 700 MB}. An existing real file is never touched.</p>
      */
-    public static void ensureOversizedPlaceholder(Path assetsRoot, String relativePath) {
+    private static void ensureOversizedPlaceholder(Path assetsRoot, String relativePath) {
         if (assetsRoot == null || relativePath == null || relativePath.isEmpty()) {
             return;
         }
@@ -2488,7 +2488,7 @@ public class TogetherClientNetwork {
     }
 
     /** A5: stream one asset to the server as slice batches; files never sit in the heap in full. */
-    public static void sendAssetUploadSliced(File f, String relPath, long batchBytes, long interval) throws Exception {
+    private static void sendAssetUploadSliced(File f, String relPath, long batchBytes, long interval) throws Exception {
         long size = f.length();
         int totalSlices = (int)Math.max(1L, (size + batchBytes - 1L) / batchBytes);
         String sha1 = TogetherClientNetwork.sha1OfLocalFileCached(f.toPath());
@@ -2605,7 +2605,7 @@ public class TogetherClientNetwork {
 
     /** Slice, upload and retry with backoff. A definitive rejection fails immediately; a timeout
      *  or transport error is retried, because the server may simply have dropped the receipt. */
-    public static void sendAssetUploadWithRetry(File f, String relPath, long batchBytes, long interval) throws Exception {
+    private static void sendAssetUploadWithRetry(File f, String relPath, long batchBytes, long interval) throws Exception {
         Exception last = null;
         for (int attempt = 1; attempt <= UPLOAD_MAX_ATTEMPTS; ++attempt) {
             try {
@@ -2687,7 +2687,7 @@ public class TogetherClientNetwork {
      * support and they are big: a handful of aborted 300 MB model pulls leaves ~1 GB of
      * {@code .bbspart} junk that every subsequent startup would otherwise keep walking over.
      */
-    public static void purgeStaleTransferTemps() {
+    private static void purgeStaleTransferTemps() {
         File assetsFolder = BBSMod.getAssetsFolder();
         if (assetsFolder == null || !assetsFolder.exists()) {
             return;
@@ -2856,7 +2856,7 @@ public class TogetherClientNetwork {
 
     /** Publish {filmId: sha1} of our local films; the server sends only films that are
      * missing or differ. Called on join and (debounced) whenever the film list changes. */
-    public static void sendFilmInventory() {
+    private static void sendFilmInventory() {
         if (!isBBSTogetherOnServer || MinecraftClient.getInstance().player == null) {
             return;
         }
@@ -3086,7 +3086,7 @@ public class TogetherClientNetwork {
         });
     }
 
-    public static void sendMasterRecordingDone(String filmId, Film film) {
+    private static void sendMasterRecordingDone(String filmId, Film film) {
         if (!isBBSTogetherOnServer || film == null || filmId == null) {
             return;
         }
@@ -3908,7 +3908,7 @@ public class TogetherClientNetwork {
         }
     }
 
-    public static void sendCommitColor(String filmId, String commitId, int color) {
+    private static void sendCommitColor(String filmId, String commitId, int color) {
         if (!isBBSTogetherOnServer || filmId == null || commitId == null || MinecraftClient.getInstance().player == null) {
             return;
         }
@@ -4577,7 +4577,7 @@ public class TogetherClientNetwork {
      * default SWITCH reaction snaps the pivot back onto the replay subject, which looked like the
      * editor jumping back to an earlier shot after a save echo; KEEP is what BBS uses for undo.
      */
-    public static void together_bindReplayKeepingCamera(UIReplaysEditor editor, Replay replay) {
+    private static void together_bindReplayKeepingCamera(UIReplaysEditor editor, Replay replay) {
         if (editor == null) {
             return;
         }

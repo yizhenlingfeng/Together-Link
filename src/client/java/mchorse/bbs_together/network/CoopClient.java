@@ -208,11 +208,11 @@ public final class CoopClient {
         TogetherClientNetworking.send(TogetherServerNetwork.SERVER_COOP_INVITE, buf);
     }
 
-    public static void sendRespond(long sessionId, boolean accept) {
+    private static void sendRespond(long sessionId, boolean accept) {
         sendRespond(sessionId, accept, null, "");
     }
 
-    public static void sendRespond(long sessionId, boolean accept, Film filmToCommit, String branch) {
+    private static void sendRespond(long sessionId, boolean accept, Film filmToCommit, String branch) {
         if (!TogetherClientNetwork.isConnected()) {
             return;
         }
@@ -233,7 +233,7 @@ public final class CoopClient {
         TogetherClientNetworking.send(TogetherServerNetwork.SERVER_COOP_PICK, buf);
     }
 
-    public static void sendLeave(long sessionId) {
+    private static void sendLeave(long sessionId) {
         if (!TogetherClientNetwork.isConnected()) {
             return;
         }
@@ -461,7 +461,7 @@ public final class CoopClient {
      *  Room screen management
      * ===================================================================================== */
 
-    public static void openRoomScreen() {
+    private static void openRoomScreen() {
         MinecraftClient mc = MinecraftClient.getInstance();
         Screen current = mc.currentScreen;
 
@@ -525,7 +525,7 @@ public final class CoopClient {
         roomPendingOpen = false;
     }
 
-    public static void closeRoomScreen() {
+    private static void closeRoomScreen() {
         MinecraftClient mc = MinecraftClient.getInstance();
 
         if (UIScreen.getCurrentMenu() instanceof UICoopRoomMenu menu) {
@@ -534,7 +534,7 @@ public final class CoopClient {
     }
 
     /** Called every frame (HUD tick) while a room is pending behind a vanilla screen. */
-    public static void tryOpenPendingRoom() {
+    private static void tryOpenPendingRoom() {
         Room current = room;
 
         if (!roomPendingOpen || current == null) {

@@ -157,7 +157,7 @@ public class TogetherSettings {
         return defaultKeyframeInterpolationEnabled != null && (Boolean)defaultKeyframeInterpolationEnabled.get() != false;
     }
 
-    public static boolean shouldApplyDefaultKeyframeColor() {
+    private static boolean shouldApplyDefaultKeyframeColor() {
         return defaultKeyframeColorEnabled != null && (Boolean)defaultKeyframeColorEnabled.get() != false;
     }
 

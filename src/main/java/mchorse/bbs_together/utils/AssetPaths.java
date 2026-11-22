@@ -68,7 +68,7 @@ public final class AssetPaths {
     }
 
     /** Validate a wire asset path without touching the filesystem. */
-    public static boolean isSafeRelative(String relativePath) {
+    private static boolean isSafeRelative(String relativePath) {
         if (relativePath == null || relativePath.isEmpty() || relativePath.length() > 1024) {
             return false;
         }

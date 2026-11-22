@@ -582,7 +582,7 @@ public final class FilmCommitStore
      * Whether two film payloads carry the same authored content. {@code time_spent_active} ticks
      * every second, so comparing it would turn every save into a commit.
      */
-    public static boolean sameContent(MapType a, MapType b)
+    private static boolean sameContent(MapType a, MapType b)
     {
         if (a == b)
         {
@@ -658,7 +658,7 @@ public final class FilmCommitStore
     }
 
     /** Whether {@code name} can be used as a branch name. */
-    public static boolean isValidBranchName(String name)
+    private static boolean isValidBranchName(String name)
     {
         if (name == null)
         {

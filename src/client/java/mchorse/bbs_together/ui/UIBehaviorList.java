@@ -97,7 +97,7 @@ public class UIBehaviorList extends UIList<BehaviorEntry>
     }
 
     /** How many times this behavior repeated (1 for a one-shot entry). */
-    public static int occurrenceCount(BehaviorEntry entry)
+    private static int occurrenceCount(BehaviorEntry entry)
     {
         return Math.max(1, entry.occurrences.size());
     }

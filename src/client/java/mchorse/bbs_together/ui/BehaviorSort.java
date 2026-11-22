@@ -35,7 +35,7 @@ public enum BehaviorSort
     };
 
     /** D -> E -> U grouping key, matching the plan's behavior sort. */
-    public static int sortKey(BehaviorEntry entry)
+    private static int sortKey(BehaviorEntry entry)
     {
         switch (entry.getType())
         {

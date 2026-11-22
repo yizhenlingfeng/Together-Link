@@ -41,7 +41,7 @@ public final class DefaultKeyframeStyle {
      * colour on {@link KeyframeStyle} (Keyframe#getStyle), not on the keyframe itself, so the style
      * has to be written through that object.
      */
-    public static void applyDefaults(Keyframe<?> keyframe) {
+    private static void applyDefaults(Keyframe<?> keyframe) {
         if (keyframe == null) {
             return;
         }

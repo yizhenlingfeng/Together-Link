@@ -51,7 +51,7 @@ public final class FormCategorySync
     {}
 
     /** The shared category folder, or {@code null} while BBS has no asset folder yet. */
-    public static File directory()
+    private static File directory()
     {
         File assets = BBSMod.getAssetsFolder();
 

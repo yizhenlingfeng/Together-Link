@@ -332,7 +332,7 @@ public final class KeyframeLockClient
      */
     public record Selection(ValueGroup owner, List<KeyframeLockData.Range> ranges, List<Keyframe<?>> keys, String problem, String overlapping)
     {
-        public static Selection fail(String problem)
+        private static Selection fail(String problem)
         {
             return new Selection(null, List.of(), List.of(), problem, null);
         }
@@ -683,7 +683,7 @@ public final class KeyframeLockClient
     /* Local enforcement */
 
     /** Whether a key of a sheet sits inside a lock. */
-    public static boolean lockedKey(UIKeyframeSheet sheet, Keyframe<?> key)
+    private static boolean lockedKey(UIKeyframeSheet sheet, Keyframe<?> key)
     {
         return sheet != null && key != null && locked(rangesForSheet(sheet), key.getTick());
     }

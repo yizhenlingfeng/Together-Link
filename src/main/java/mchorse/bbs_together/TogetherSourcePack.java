@@ -10,7 +10,6 @@ import mchorse.bbs_mod.resources.Link;
 public class TogetherSourcePack
 implements ISourcePack {
     public static final String PREFIX = "bbs_together";
-    private static final String INTERNAL_PREFIX = "assets/bbs_together/assets";
 
     public String getPrefix() {
         return PREFIX;

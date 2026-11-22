@@ -21,7 +21,6 @@ import org.slf4j.LoggerFactory;
 
 public final class RecordingSyncGate {
     private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/RecordingSyncGate");
-    private static final long RECORDING_SAVE_SUPPRESS_MS = 10000L;
     private static volatile long lastRecordingSyncAt;
 
     private RecordingSyncGate() {

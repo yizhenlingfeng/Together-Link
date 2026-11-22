@@ -68,7 +68,7 @@ public final class OversizedAssets
     }
 
     /** Human readable size for the tag: {@code 706.6 MB}, {@code 512 KB}, {@code 900 B}. */
-    public static String humanSize(long bytes)
+    private static String humanSize(long bytes)
     {
         if (bytes < 1024L)
         {
