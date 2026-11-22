@@ -380,8 +380,11 @@ public class UIReplayListMixin {
     /**
      * Reports which replay the remote player kept after a structural change this client applied
      * locally. Without it their head stays on an index that now means a different replay.
+     *
+     * <p>Lives here as a private static because Mixin refuses any non-private static member in a
+     * mixin class; the callers in {@link TogetherClientNetwork} reach it through an accessor.</p>
      */
-    public static void together_remapRemoteSelections(MinecraftClient client, String filmId, int oldSize, int newSize, int[] mapping, int selected) {
+    private static void together_remapRemoteSelections(MinecraftClient client, String filmId, int oldSize, int newSize, int[] mapping, int selected) {
         if (client == null || client.player == null || filmId == null || filmId.isEmpty()) {
             return;
         }

@@ -62,7 +62,8 @@
         "UserFormSectionCategoriesPathMixin",
         "UIClipsLockMenuMixin",
         "UIClipLockShieldMixin",
-        "UIClipsPanelPickGuardMixin"
+        "UIClipsPanelPickGuardMixin",
+        "UIReplayListAccessor"
     ],
     "injectors": {
         "defaultRequire": 1

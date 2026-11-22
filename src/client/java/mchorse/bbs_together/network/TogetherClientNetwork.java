@@ -83,7 +83,7 @@ import mchorse.bbs_together.FilmSnapshotClient;
 import mchorse.bbs_together.ReplayBackupSlots;
 import mchorse.bbs_together.ReplayIndexes;
 import mchorse.bbs_together.ReplayStructureRecovery;
-import mchorse.bbs_together.mixin.UIReplayListMixin;
+import mchorse.bbs_together.mixin.UIReplayListAccessor;
 import mchorse.bbs_together.TogetherSettings;
 import mchorse.bbs_together.commits.FilmCommit;
 import mchorse.bbs_together.locks.AssetLock;
@@ -4675,7 +4675,7 @@ public class TogetherClientNetwork {
             int[] mapping = ReplayStructureRecovery.buildIdentityMapping(oldReplays, newReplays);
 
             if (ReplayStructureRecovery.hasStructuralChange(mapping, oldReplays.size(), newReplays.size())) {
-                UIReplayListMixin.together_remapRemoteSelections(MinecraftClient.getInstance(), filmId, oldReplays.size(), newReplays.size(), mapping, -1);
+                UIReplayListAccessor.callRemapRemoteSelections(MinecraftClient.getInstance(), filmId, oldReplays.size(), newReplays.size(), mapping, -1);
             }
             return;
         }
