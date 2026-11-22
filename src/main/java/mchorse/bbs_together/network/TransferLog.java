@@ -7,7 +7,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * P5: low-overhead transfer counters plus structured egress/ingress log lines.
+ * Low-overhead transfer counters plus structured egress/ingress log lines.
  *
  * <p>Normal transfers are logged at DEBUG; slow/large transfers and failures are logged at
  * INFO/WARN, and a compact summary is emitted at most once per minute. This keeps a large

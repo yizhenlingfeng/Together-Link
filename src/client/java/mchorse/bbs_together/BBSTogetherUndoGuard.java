@@ -6,7 +6,7 @@ import mchorse.bbs_mod.ui.film.UIFilmPanel;
 import mchorse.bbs_mod.ui.forms.editors.UIFormUndoHandler;
 
 /**
- * Undo audit fix #2 — narrow the snapshot race.
+ * Keeps a remote change out of an undo entry that is still being recorded.
  *
  * <p>Undo entries hold whole-subtree snapshots. If a remote change (another player's or a
  * server-side edit) lands while a local undo recording is still open (an auto-keyframe take

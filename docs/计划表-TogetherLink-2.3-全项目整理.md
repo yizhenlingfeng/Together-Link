@@ -195,7 +195,11 @@
 
 **明确保留的注入**：`ModelBlockPickGuardMixin`（`doItemPick` 无原版事件）、`ValueGroupForeignAccessor`（**无 BBS 替代**，2.2 提到的 `VanillaAccess` 不存在）。
 
-### B5 — 合并重复实现（6 处）
+### B5 — 合并重复实现（6 处）— **已完成 2026-11-23**（提交 `70b0077`）
+
+> 与计划的偏差：B5-1 没有引入 `source` 接口（等级转成静态纯函数后接口只会多一层）；B5-3 只统一了
+> `locks` 两个数据类的编解码签名，`BehaviorEntry` / `PlayerRecord` / `FilmCommit` 的 `fromData`
+> 各自绑定不同的 BBS 基类字段，强行改成同一签名没有收益，未动。
 
 | # | 重复 | 现状 | 动作 | 风险 |
 |---|---|---|---|---|
@@ -208,7 +212,15 @@
 
 > 不合并：`elementToString`/`renderElementPart`（3 个 UI 列表，各自绘制语义不同）、`openMenu`/`install`（3 个 lock UI，合并要引一层基类，收益 < 成本）、`receive()`（3 个 crusher 是不同压缩策略）。
 
-### B6 — 注释与 javadoc 规范（需判断）
+### B6 — 注释与 javadoc 规范（需判断）— **已完成 2026-11-23**
+
+> 执行结论：B6-1 的 `fixNN` 在 B3 改名后已清零，代码里只剩 9 处线协议通道名（§1.4 明确不动）；
+> B6-2 的变更史字样已为 0。本次补的是"计划阶段编号"这一类同源噪声：`/* B1: … */`、`/* P5: … */`、
+> `/* ---- B4: … ---- */` 共 18 处（`TogetherClientNetwork`、`TogetherSettings`、
+> `AssetEgressBudget`、`BBSTogetherMod`、`TransferLog` 的 `P5:` 前缀）改为描述行为本身；
+> 另外把 `FilmWriteGuard` 类注释里"let one path overwrite a film that another path had just
+> frozen"的事故叙事改成现状描述。`KeyframeLockClient` 选区说明、`TransferLog` 计数器说明保留。
+> 计划与 README 里的阶段编号属于文档，不在本条范围内。
 
 **保留**：为什么这么做、坑在哪、上游行为前提、兼容分支的触发条件。全项目 81 个类 javadoc 里只有 3 个含历史叙事（`locks/KeyframeLockClient.java` 的 296 行选区说明、`network/FilmWriteGuard.java`、`network/TransferLog.java`）——前两个**写得很好**，只是太长，可拆成方法级注释。
 

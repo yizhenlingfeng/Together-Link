@@ -54,7 +54,7 @@ implements ModInitializer {
                 /* Before the permission syncs below, so the first join already learns the level */
                 BbsOpManager.onPlayerJoin(server, handler.player);
 
-                /* B4: the asset manifest is client-pulled now — the client sends its cached
+                /* The asset manifest is client-pulled: the client sends its cached
                  * manifest fingerprint right after joining, and identical manifests cost a
                  * round trip instead of a full re-send. */
                 TogetherServerNetwork.sendInitialFilmSync(server, handler.player);

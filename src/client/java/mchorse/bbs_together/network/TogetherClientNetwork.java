@@ -377,7 +377,7 @@ public class TogetherClientNetwork {
         }
     }
 
-    /* ---- B4: cached last server manifest + fingerprint -------------------------------- */
+    /* ---- cached last server manifest + fingerprint ------------------------------------ */
 
     /** Last received server manifest, kept across joins so unchanged manifests cost nothing. */
     private static final int LAST_SERVER_MANIFEST_MAX = 60000;
@@ -491,7 +491,7 @@ public class TogetherClientNetwork {
     /** Latest cursor update skipped by the throttle; flushed on the next render tick. */
     private static volatile Object[] pendingCursor = null;
 
-    /* ---- B3: film inventory pull debounce ---------------------------------------------- */
+    /* ---- film inventory pull debounce -------------------------------------------------- */
 
     /** Last time the server acknowledged our film inventory (advances the debounce). */
     private static volatile long lastFilmInventorySent = 0L;
@@ -1409,7 +1409,7 @@ public class TogetherClientNetwork {
             }
             final boolean doDownload = dl;
             final boolean doUpload = ul;
-            /* B4: the server answers "unchanged" with an empty payload when our reported
+            /* The server answers "unchanged" with an empty payload when our reported
              * manifest fingerprint still matches; reuse the cached copy in that case. */
             boolean unchanged = packetByteBuf.readableBytes() >= 9 && packetByteBuf.readBoolean();
             long manifestVersion = packetByteBuf.readableBytes() >= 8 ? packetByteBuf.readLong() : 0L;
@@ -1706,7 +1706,7 @@ public class TogetherClientNetwork {
                     if (!hadTasks) {
                         AssetSyncTracker.abort();
                     }
-                    /* B2: publish our local inventory either way, so the server can skip
+                    /* Publish our local inventory either way, so the server can skip
                      * us for pushes of files we already own. */
                     MinecraftClient.getInstance().execute(() -> TogetherClientNetwork.sendAssetInventory());
                 }
@@ -2102,7 +2102,7 @@ public class TogetherClientNetwork {
     }
 
     /**
-     * B4: the server told us "these files changed" ({@code path -> sha1:size}) instead of
+     * The server told us "these files changed" ({@code path -> sha1:size}) instead of
      * pushing the files themselves. We pull only the ones we do not already have, so a peer's
      * upload no longer costs every other client a full copy they may never open.
      */
@@ -2467,8 +2467,8 @@ public class TogetherClientNetwork {
         }
     }
 
-    /** B1: this client's share of its own uplink, metered in bytes rather than "sleep between
-     * batches" (which let every upload run at line speed right after each sleep). */
+    /** This client's share of its own uplink, metered in bytes rather than "sleep between
+     * batches" (which lets every upload run at line speed right after each sleep). */
     private static final mchorse.bbs_together.utils.TokenBucket UPLOAD_BUDGET = new mchorse.bbs_together.utils.TokenBucket(0L);
     private static int uploadBudgetKbps = -1;
 
@@ -2527,7 +2527,7 @@ public class TogetherClientNetwork {
                     final String fSha = sha1;
                     final long fMtime = mtime;
                     AssetSyncTracker.active(relPath, AssetSyncTracker.Dir.UPLOAD);
-                    /* B1: wait for budget before the bytes leave, so a 50 MB model cannot fill the
+                    /* Wait for budget before the bytes leave, so a 50 MB model cannot fill the
                      * uplink in one go and starve our own keepalives. */
                     long budgetWaitNs = uploadBudget().reserve(slice.length);
                     if (budgetWaitNs > 0L) {
@@ -2550,7 +2550,7 @@ public class TogetherClientNetwork {
                     if (awaitAck && ack.done && !ack.ok) {
                         break;
                     }
-                    /* The fixed sleep below is the pre-B1 pacing. When a byte budget is configured the
+                    /* The fixed sleep is the fallback when no byte budget is configured; the
                      * bucket above already meters the slice, so sleeping again only halves the speed. */
                     if (seq < totalSlices - 1 && interval > 0L && uploadBudgetKbps <= 0) {
                         Thread.sleep(Math.min(interval, 50L));
@@ -2651,7 +2651,7 @@ public class TogetherClientNetwork {
         sendManifestVersionQuery();
     }
 
-    /** B4: request the manifest, riding our cached manifest fingerprint along —an unchanged
+    /** Request the manifest, riding our cached manifest fingerprint along — an unchanged
      * server answers with a cheap stub instead of the full manifest. */
     private static void sendManifestVersionQuery() {
         if (!isBBSTogetherOnServer) return;
@@ -2660,7 +2660,7 @@ public class TogetherClientNetwork {
         TogetherClientNetworking.send((Identifier)TogetherServerNetwork.SERVER_ASSET_RESYNC, (PacketByteBuf)buf);
     }
 
-    /** B1: tell the server whether we want pushed assets at all (assetSyncReceive). */
+    /** Tell the server whether we want pushed assets at all (assetSyncReceive). */
     private static void sendSyncPref() {
         if (!isBBSTogetherOnServer || MinecraftClient.getInstance().player == null) {
             return;
@@ -2720,7 +2720,7 @@ public class TogetherClientNetwork {
         thread.start();
     }
 
-    /** B2: publish {relativePath: sha1} of our local assets so the server can skip us for
+    /** Publish {relativePath: sha1} of our local assets so the server can skip us for
      * pushes of files we already own. Debounced; the server-side filter is best-effort.
      *
      * <p>A1/A2: this only sends what changed since the last report (and nothing at all when
@@ -2854,7 +2854,7 @@ public class TogetherClientNetwork {
         }
     }
 
-    /** B3: publish {filmId: sha1} of our local films; the server sends only films that are
+    /** Publish {filmId: sha1} of our local films; the server sends only films that are
      * missing or differ. Called on join and (debounced) whenever the film list changes. */
     public static void sendFilmInventory() {
         if (!isBBSTogetherOnServer || MinecraftClient.getInstance().player == null) {
@@ -3462,7 +3462,7 @@ public class TogetherClientNetwork {
                 panel.requestNames();
             }
         });
-        /* B3: someone else saved/renamed/created a film —pull the changed ones on demand,
+        /* Someone else saved/renamed/created a film — pull the changed ones on demand,
          * debounced so a burst of saves during editing doesn't trigger a pull per save. */
         long now = System.currentTimeMillis();
         if (now - lastFilmInventoryAttempt > 3000L) {

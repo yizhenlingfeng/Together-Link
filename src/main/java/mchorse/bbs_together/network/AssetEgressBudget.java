@@ -4,13 +4,13 @@ import mchorse.bbs_together.TogetherSettings;
 import mchorse.bbs_together.utils.TokenBucket;
 
 /**
- * B1: one shared bandwidth budget for everything the server streams out of {@code config/bbs/assets}.
+ * One shared bandwidth budget for everything the server streams out of {@code config/bbs/assets}.
  *
- * <p>The old pacing ({@code asset_send_interval_ms} / {@code asset_send_batch_kb}) is per player:
- * 512 KB every 40 ms each. Three players pulling the same 50 MB model at once therefore pushed
- * ~38 MB/s into the server's uplink, which queues every other packet behind several seconds of
- * asset bytes — including the keepalives, which is what actually kicked people off. A per-player
- * limit cannot fix that; the link is shared, so the budget has to be shared too.</p>
+ * <p>The pacing knobs ({@code asset_send_interval_ms} / {@code asset_send_batch_kb}) are per
+ * player: 512 KB every 40 ms each. Three players pulling the same 50 MB model at once therefore
+ * push ~38 MB/s into the server's uplink, which queues every other packet behind several seconds
+ * of asset bytes — including the keepalives, which is what actually kicks people off. A
+ * per-player limit cannot fix that; the link is shared, so the budget has to be shared too.</p>
  */
 public final class AssetEgressBudget {
     private static final TokenBucket BUCKET = new TokenBucket(0L);

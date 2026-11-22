@@ -12,8 +12,8 @@ import net.minecraft.server.network.ServerPlayerEntity;
  * One gate for every server-side film write. Film writes are otherwise spread across the
  * BBS manager-data path, the dedicated Together save/delta path, commits/branches, undo and
  * the legacy snapshot channels, and each of those remembers a different subset of the rules. A
- * missing combination (most notably the cooperative-recording lock) let one path overwrite
- * a film that another path had just frozen.
+ * path that forgets one rule lets a write through that another path had just refused (most often
+ * the cooperative-recording lock).
  *
  * <p>Keep this predicate free of side effects so it can be used from every handler. Callers
  * that want user feedback should send their own localized message.</p>
