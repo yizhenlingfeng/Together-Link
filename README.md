@@ -116,6 +116,45 @@ Together Link（模组 ID：`bbs_together`）是 [BBS FS](https://modrinth.com/m
 - 专用服不再自动把第一个进服玩家设为管理员；首次开服请由控制台执行 `/bbsop <玩家> 2`。服务器的 OP 也可以在玩家列表里把其他玩家设为 BBS 管理员（2 级）。
 - 等级 1 以上可以创建、修改和解除资产锁与剪辑锁；关键帧锁的创建需要等级 1，解除某一条需要它的创建者或等级 2。只有等级 2 能始终绕过锁继续编辑。锁创建者被降级后同样受锁限制。
 
+### 各等级能做什么
+
+| 能做什么 | 0 级 · 只读 | 1 级 · 编辑 | 2 级 · 管理 |
+|---|---|---|---|
+| 定位 | 只能看，不能改 | 可以编辑内容 | 可以编辑内容，也可以管人 |
+| 新玩家默认等级 | ✅ | — | — |
+| 观看影片、回放、形态 | ✅ | ✅ | ✅ |
+| 播放、拖动时间线 | ✅ | ✅ | ✅ |
+| 把自己变成某个形态 | ✅ | ✅ | ✅ |
+| 下载服务器上的资产 | ✅ | ✅ | ✅ |
+| 编辑形态列表（新建、改名、删除、分组、换图标） | ❌ | ✅ | ✅ |
+| 编辑影片（保存、改名、删除、建文件夹、回放属性、剪辑时间线） | ❌ | ✅ | ✅ |
+| 录制片段（需同时有影片权限） | ❌ | ✅ | ✅ |
+| 编辑模型方块 | ❌ | ✅ | ✅ |
+| 使用模型编辑器、上传模型 | ❌ | ✅ | ✅ |
+| 管理纹理、上传纹理 | ❌ | ✅ | ✅ |
+| 管理音频、上传音频 | ❌ | ✅ | ✅ |
+| 编辑粒子方案、上传粒子 | ❌ | ✅ | ✅ |
+| 上传任何资产（上面各项的前提） | ❌ | ✅ | ✅ |
+| 管理员能否只放行其中几项（受限编辑） | ❌ | ✅ | ❌ 不受任何限制 |
+| 给资产上锁、解锁 | ❌ | ✅ | ✅ |
+| 使用别人上锁的资产 | ❌ | ❌ 会被锁住 | ✅ 锁对你无效 |
+| 修改别人的等级或权限范围 | ❌ | ❌ | ✅ |
+| `/bbsop` 指令（查改玩家等级） | ❌ | ❌ | ✅ |
+| `/bbstogether restore` | ❌ | ❌ | ✅ |
+| `/bbstogether record`、`diag` | ❌ | ❌ | ❌ 只有服务器管理员可用 |
+| 自己的操作被记进行为日志 | ❌ | ✅ | ✅ |
+| 查看行为日志 | ❌ | ❌ 只能看到匿名记录 | ✅ 实名记录和在线名单 |
+| 提交模型删除申请 | ✅ | ✅ | ✅ |
+| 审批模型删除申请 | ❌ | ❌ | ✅ |
+| 邀请别人一起录制 | ❌ | ✅ 被邀请的人要同时有影片和录制权限 | ✅ |
+| 服务器关闭「可编辑」总开关时 | ❌ | ✅ | ✅ |
+| 权限变更后 | ✅ 立即生效，不用重进服务器 | ✅ | ✅ |
+| 单人游玩时 | ✅ 不受此权限表限制 | ✅ | ✅ |
+
+✅ 可以 · ❌ 不行 · — 不适用
+
+补充两点：0 级也能提交模型删除申请，但要等 2 级或服务器管理员批准才会真正删除；上传单独的模型、纹理、音频、粒子时，只要「上传」这一项被禁止，即使对应的编辑项放开了也传不上去。
+
 ## 服务器命令
 
 | 命令 | 说明 | 权限 |
@@ -182,12 +221,16 @@ Together Link（模组 ID：`bbs_together`）是 [BBS FS](https://modrinth.com/m
 |---|---|
 | `.\gradlew.bat build` | 构建通用产物（1.20.1 / 1.20.4） |
 | `build/libs/together-link-2.1.1-1.20.1-1.20.4.jar` | 主发布产物 |
-| `.\gradlew.bat build "-Pmcver=1.20.4"` | 仅编译/运行验证 1.20.4，产物带 `-verify`，不发布 |
+| `.\gradlew.bat build1204` | 仅编译验证 1.20.4，产物带 `-verify`，不发布 |
+| `.\gradlew.bat runClient1204` | 启动 1.20.4 开发客户端（`run-1.20.4-client/`） |
+| `.\gradlew.bat runServer1204` | 启动 1.20.4 开发服务器（`run-1.20.4-server/`） |
 | `.\gradlew.bat build12111` | 构建 1.21.11 兼容产物（实验性，单独发布） |
 | `.\gradlew.bat runClient12111` | 启动 1.21.11 开发客户端（`run-1.21.11-client/`） |
 | `.\gradlew.bat runClient12111B` | 启动第二个 1.21.11 开发客户端（`run-1.21.11-client-b/`） |
 | `.\gradlew.bat runServer12111` | 启动 1.21.11 开发服务器（`run-1.21.11-server/`） |
 | `dist/` | 发布副本 |
+
+> `build`、`build1204`、`build12111` 必须分三条命令执行：Gradle 会把同一 included build 的两次调用判为重复构建路径并报错。
 
 构建工具 Loom 固定为 `1.15.5`，避免快照版本导致构建差异。
 
@@ -199,7 +242,7 @@ Together Link（模组 ID：`bbs_together`）是 [BBS FS](https://modrinth.com/m
 .\gradlew.bat runClient12111B '-PjoinServer=127.0.0.1:25565'
 ```
 
-> **1.21.11 兼容构建（实验性）：** 这是独立于 1.20.x 主发布的兼容产物。它复用 1.20 的公共源码，并通过 `src/main/java-1.21.11`、`src/client/java-1.21.11` 薄覆盖层适配 1.21.11 的网络、渲染与 Mixin API。已完成编译、专用服务器加入、双客户端加入、9 MB 大资产传输与出入口限速验证；尚未完成 30 分钟长连接、持续同步和锁竞争压测，也不承诺与 1.20.x 世界存档互通。构建前需先将 BBS `2.7-1.21.11` 从 `lib/bbs-fs-1.21.11` 发布到 mavenLocal。测试记录见 [1.21.11 测试记录](docs/计划表-1.20.1与1.20.4双版本.md)。
+> **1.21.11 兼容构建（实验性）：** 这是独立于 1.20.x 主发布的兼容产物。它复用 1.20 的公共源码，并通过 `src/main/java-1.21.11`、`src/client/java-1.21.11` 薄覆盖层适配 1.21.11 的网络、渲染与 Mixin API。已完成编译、专用服务器加入、双客户端加入、9 MB 大资产传输与出入口限速验证；尚未完成 30 分钟长连接、持续同步和锁竞争压测，也不承诺与 1.20.x 世界存档互通。构建前需先将 BBS `2.7-1.21.11` 从 `lib/bbs-fs-1.21.11` 发布到 mavenLocal。验证矩阵与测试记录见 [2.3 计划表](docs/计划表-TogetherLink-2.3-全项目整理.md)。
 
 ## 代码结构
 
@@ -215,8 +258,24 @@ Together Link（模组 ID：`bbs_together`）是 [BBS FS](https://modrinth.com/m
 | `src/main/java/.../ServerLifecycle.java` | 服务端生命周期钩子，`BBSTogetherMod` 统一注册存储器 |
 | `src/client/java/.../sync` | 左下角同步状态组件、形态类别共享 |
 | `src/client/java/.../mixin` | 客户端 UI 与同步接入 |
+| `src/main/java/.../compat` | 服务端版本差异适配（命令、NBT、玩家 API 与网络入口） |
+| `src/client/java/.../compat` | 客户端版本差异适配（渲染与 UI 入口） |
+| `src/*/java-1.20`、`src/*/java-1.21.11` | 版本覆盖层：同一组类按目标版本替换实现 |
+| `src/main/resources-1.21.11`、`src/client/resources-1.21.11` | 1.21.11 专属 mixin 配置 |
 | `src/main/resources/bbs-together.mixins.json` | 通用 mixin 配置 |
 | `src/client/resources/bbs-together.client.mixins.json` | 客户端 mixin 配置 |
+
+术语解释见 [docs/术语表.md](docs/术语表.md)，模块划分、协议通道与 mixin 清单见 [docs/架构-TogetherLink.md](docs/架构-TogetherLink.md)。
+
+## 发版检查
+
+发版前逐项确认：
+
+- [ ] `.\gradlew.bat build`、`.\gradlew.bat build1204`、`.\gradlew.bat build12111` 分三条命令各自 `BUILD SUCCESSFUL`
+- [ ] 改过语言键时跑 `checkLangCopy`，`lang/` 与 `assets/strings/` 键集一致
+- [ ] `README.md` 与 `README_en.md` 的版本号、jar 名、权限表与更新日志逐节对齐，**同批提交**
+- [ ] `docs/术语表.md`、`docs/架构-TogetherLink.md` 已反映本版结构
+- [ ] 当版 jar 放入 `dist/`；BBS 版本变更时先跑 `scripts/audit/` 下的审计脚本
 
 ## 更新日志
 

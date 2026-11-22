@@ -69,6 +69,8 @@ Current version: **2.1.1**. Fabric API is required; licensed under MIT.
 | Clip lock enforcement | The server re-checks whole-film snapshots and camera syncs, restoring unauthorized changes to the branch copy; adding or removing a lock requires BBS level 1 or above, and level 2 can still bypass a lock |
 | Lock clips when editing | A switch in the keyframes tab of the project settings (off by default). With it on, opening a clip's keyframe editor locks that clip to you, and closing the editor releases it, removing only this automatic lock while manual locks stay. While locked, you and the players editing the same clip at the same time keep editing, including those who join later; everyone else can neither open its keyframe editor nor change it on the timeline |
 | Keyframe locks | The lock icon in the keyframe editor's context menu freezes a selected keyframe range at once, across several tracks, in replay tracks and camera clips alike; players of level 1 and above see an open lock used to add or remove locks, while everyone else sees a closed, inactive one |
+| Keyframe lock range | The selection must contain every keyframe between its first and last; if the range contains a loop keyframe, the whole loop block is locked with it and can no longer be selected, dragged, resized, or deleted |
+| Keyframe lock display | A locked range is drawn as one block on the timeline with a dashed border and a lock mark, stroked only on its outer edge; locked keyframes never enter the selection and cannot be dragged or deleted. Level 1 and above see the open marker used to add or remove locks, everyone else sees a closed, click-proof lock |
 | Keyframe lock sync | Locks live in the namespaced key of the replay or camera clip they belong to, are broadcast as soon as one is added or removed, and are written to the server copy; the server merges them per range, so an older snapshot cannot wipe a lock someone just added |
 | Keyframe lock enforcement | Locked content is read-only for everyone; creating a lock needs level 1 and releasing one record needs its creator or level 2, so two editors' locks stay independent. The server re-checks incremental syncs, whole-film saves, and undos per range, and refuses an undo that touches locked content |
 | Keyframe lock ownership | Each lock record stores its creator with the film. The creator releases it with "Release my keyframe lock" and level 2 may release any record; a record made by someone else gets its own menu row that explains the refusal and does nothing. Records saved before this release carry no creator and count as somebody else's |
@@ -113,6 +115,45 @@ Current version: **2.1.1**. Fabric API is required; licensed under MIT.
 - The integrated server in single-player/LAN worlds automatically grants the host level 2.
 - Dedicated servers no longer automatically make the first player to join an admin; on the first start, run `/bbsop <player> 2` from the console. A server OP can also grant BBS admin (level 2) to other players from the player list.
 - Level 1 and above can create, change, and remove asset and clip locks; creating a keyframe lock needs level 1, and releasing one needs its creator or level 2. Only level 2 can always bypass a lock and keep editing. A lock's creator is subject to the lock as well after being demoted.
+
+### What each level can do
+
+| Capability | Level 0 · read-only | Level 1 · editor | Level 2 · manager |
+|---|---|---|---|
+| Role | View only, cannot change anything | Can edit content | Can edit content and manage people |
+| Default level for new players | ✅ | — | — |
+| View films, replays, morphs | ✅ | ✅ | ✅ |
+| Play / scrub the timeline | ✅ | ✅ | ✅ |
+| Morph yourself into a form | ✅ | ✅ | ✅ |
+| Download assets from the server | ✅ | ✅ | ✅ |
+| Edit the morph list (create, rename, delete, group, change icon) | ❌ | ✅ | ✅ |
+| Edit films (save, rename, delete, create folders, replay properties, clip timeline) | ❌ | ✅ | ✅ |
+| Record takes (also needs the film domain) | ❌ | ✅ | ✅ |
+| Edit model blocks | ❌ | ✅ | ✅ |
+| Use the model editor, upload models | ❌ | ✅ | ✅ |
+| Manage textures, upload textures | ❌ | ✅ | ✅ |
+| Manage audio, upload audio | ❌ | ✅ | ✅ |
+| Edit particle schemes, upload particles | ❌ | ✅ | ✅ |
+| Upload any asset (prerequisite for the items above) | ❌ | ✅ | ✅ |
+| Can an admin allow only a few of them (restricted editing) | ❌ | ✅ | ❌ no restrictions |
+| Lock and unlock assets | ❌ | ✅ | ✅ |
+| Use an asset someone else locked | ❌ | ❌ locked out | ✅ locks never apply to you |
+| Change other players' levels or domain scope | ❌ | ❌ | ✅ |
+| `/bbsop` command (query/set player levels) | ❌ | ❌ | ✅ |
+| `/bbstogether restore` | ❌ | ❌ | ✅ |
+| `/bbstogether record`, `diag` | ❌ | ❌ | ❌ server operators only |
+| Own actions written to the behavior log | ❌ | ✅ | ✅ |
+| View the behavior log | ❌ | ❌ anonymous entries only | ✅ real names and the online list |
+| Submit a model deletion request | ✅ | ✅ | ✅ |
+| Approve model deletion requests | ❌ | ❌ | ✅ |
+| Invite others to co-record | ❌ | ✅ invitees also need the film and recording domains | ✅ |
+| When the server turns the "editable" master switch off | ❌ | ✅ | ✅ |
+| After a permission change | ✅ takes effect immediately, no rejoin needed | ✅ | ✅ |
+| In single-player | ✅ this table does not apply | ✅ | ✅ |
+
+✅ allowed · ❌ not allowed · — not applicable
+
+Two more things: level 0 can still submit model deletion requests, but the model is only deleted after level 2 or a server operator approves it; uploading a single model, texture, audio file, or particle still fails when the upload domain is denied, even if the matching edit domain is allowed.
 
 ## Server commands
 
@@ -180,12 +221,16 @@ Config file: `config/bbs/settings/bbs_together.json`.
 |---|---|
 | `.\gradlew.bat build` | Build the universal artifact (1.20.1 / 1.20.4) |
 | `build/libs/together-link-2.1.1-1.20.1-1.20.4.jar` | Primary release artifact |
-| `.\gradlew.bat build "-Pmcver=1.20.4"` | Compile/run verification for 1.20.4 only; the artifact has a `-verify` suffix and is not released |
+| `.\gradlew.bat build1204` | Compile-only verification for 1.20.4; the artifact has a `-verify` suffix and is not released |
+| `.\gradlew.bat runClient1204` | Start the 1.20.4 dev client (`run-1.20.4-client/`) |
+| `.\gradlew.bat runServer1204` | Start the 1.20.4 dev server (`run-1.20.4-server/`) |
 | `.\gradlew.bat build12111` | Build the experimental 1.21.11 compatibility artifact (separate release) |
 | `.\gradlew.bat runClient12111` | Start the 1.21.11 dev client (`run-1.21.11-client/`) |
 | `.\gradlew.bat runClient12111B` | Start a second 1.21.11 dev client (`run-1.21.11-client-b/`) |
 | `.\gradlew.bat runServer12111` | Start the 1.21.11 dev server (`run-1.21.11-server/`) |
 | `dist/` | Release copies |
+
+> Run `build`, `build1204`, and `build12111` as three separate commands: Gradle rejects two invocations of the same included build path in one command.
 
 Build tooling pins Loom to `1.15.5` to avoid build differences caused by snapshot versions.
 
@@ -197,7 +242,7 @@ Build tooling pins Loom to `1.15.5` to avoid build differences caused by snapsho
 .\gradlew.bat runClient12111B '-PjoinServer=127.0.0.1:25565'
 ```
 
-> **1.21.11 compatibility build (experimental):** This is a separate artifact from the 1.20.x primary release. It reuses the common 1.20 sources and adapts networking, rendering, and Mixin APIs through the thin `src/main/java-1.21.11` and `src/client/java-1.21.11` overlays. Compilation, dedicated-server join, two-client join, a 9 MB asset transfer, and ingress/egress limiting have been verified; 30-minute sessions, sustained synchronization, and lock contention have not been stress-tested, and world saves are not guaranteed to interoperate with 1.20.x. Before building, publish BBS `2.7-1.21.11` from `lib/bbs-fs-1.21.11` to mavenLocal. Test record: [1.20.1 and 1.20.4 dual-target plan](docs/计划表-1.20.1与1.20.4双版本.md).
+> **1.21.11 compatibility build (experimental):** This is a separate artifact from the 1.20.x primary release. It reuses the common 1.20 sources and adapts networking, rendering, and Mixin APIs through the thin `src/main/java-1.21.11` and `src/client/java-1.21.11` overlays. Compilation, dedicated-server join, two-client join, a 9 MB asset transfer, and ingress/egress limiting have been verified; 30-minute sessions, sustained synchronization, and lock contention have not been stress-tested, and world saves are not guaranteed to interoperate with 1.20.x. Before building, publish BBS `2.7-1.21.11` from `lib/bbs-fs-1.21.11` to mavenLocal. Validation matrix and test record: [2.3 cleanup plan](docs/计划表-TogetherLink-2.3-全项目整理.md).
 
 ## Project structure
 
@@ -213,8 +258,24 @@ Build tooling pins Loom to `1.15.5` to avoid build differences caused by snapsho
 | `src/main/java/.../ServerLifecycle.java` | Server lifecycle hooks; `BBSTogetherMod` registers every store through it |
 | `src/client/java/.../sync` | Bottom-left sync status widget, shared form categories |
 | `src/client/java/.../mixin` | Client UI and sync hooks |
+| `src/main/java/.../compat` | Server-side version adapters (commands, NBT, player API, network entry points) |
+| `src/client/java/.../compat` | Client-side version adapters (rendering and UI entry points) |
+| `src/*/java-1.20`, `src/*/java-1.21.11` | Version overlays: the same class set replaced per target version |
+| `src/main/resources-1.21.11`, `src/client/resources-1.21.11` | 1.21.11-specific mixin configs |
 | `src/main/resources/bbs-together.mixins.json` | Common mixin config |
 | `src/client/resources/bbs-together.client.mixins.json` | Client mixin config |
+
+Terms are defined in [docs/术语表.md](docs/术语表.md) (Chinese); module layout, protocol channels, and the mixin inventory are in [docs/架构-TogetherLink.md](docs/架构-TogetherLink.md).
+
+## Release checklist
+
+Before a release, confirm each item:
+
+- [ ] `.\gradlew.bat build`, `.\gradlew.bat build1204`, and `.\gradlew.bat build12111` each print `BUILD SUCCESSFUL`, run as three separate commands
+- [ ] Run `checkLangCopy` after touching language keys; `lang/` and `assets/strings/` must share the same key set
+- [ ] `README.md` and `README_en.md` agree section by section on version, jar names, permission tables, and the changelog, and are committed together
+- [ ] `docs/术语表.md` and `docs/架构-TogetherLink.md` reflect this release's structure
+- [ ] The release jars are copied into `dist/`; when the BBS version changes, run the audit scripts under `scripts/audit/` first
 
 ## Changelog
 
