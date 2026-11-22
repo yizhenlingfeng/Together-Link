@@ -288,6 +288,7 @@ Before a release, confirm each item:
 - The keyframe lock mask was drawn on neighbouring tracks with the wrong width, especially after collapsing or expanding a section. There were two causes:
   - The mask's row position used a sheet's visible index where an index-based lookup was expected. A collapsed section and its header each take a row, so indices and rows drift apart and the mask lands on the neighbouring tracks. The mask now reads the same row cache the keyframes themselves are drawn with, and visibility is decided from that cache, so collapsed rows are no longer treated as visible and boxed.
   - The mask matched locks by sheet id, but a replay sheet's id is generated with the replay and a duplicated or pasted replay gets a new one, while a lock stores the channel id it was created on. After a dupe the two never matched, so the mask's width and covered tracks broke. Matching now uses the channel id for both drawing and click hit-testing.
+- Releasing the last keyframe lock was still refused by the server: the check read a payload without any lock record as an attempt to delete somebody else's lock, while the client sends exactly that when the last record goes, so the creator and a level-2 admin both got "These keyframes are locked" and the lock was pushed back. A payload without the lock key now means "remove every record" and each removed record is checked for ownership; removed records no longer have to keep their ranges in the payload.
 
 #### Improved
 
