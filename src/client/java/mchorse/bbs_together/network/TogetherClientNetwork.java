@@ -1069,7 +1069,7 @@ public class TogetherClientNetwork {
         }
     }
 
-    private static void evictCachedFilm(String filmId)
+    public static void evictCachedFilm(String filmId)
     {
         synchronized (filmCache)
         {

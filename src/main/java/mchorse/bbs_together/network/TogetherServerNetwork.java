@@ -148,9 +148,9 @@ public class TogetherServerNetwork {
     public static final Identifier SERVER_HELLO = Identifier.of("bbs_together", "s_hello");
     public static final Identifier CLIENT_HELLO = Identifier.of("bbs_together", "c_hello");
     public static final Identifier CLIENT_SERVER_LIMITS = Identifier.of("bbs_together", "c_server_limits");
-    /** Bumped to 4 for upload ACKs, 5 for inventory/send-reject receipts and 6 for automatic
-     *  clip edit locks. Clients gate their receipt handling on this value. */
-    public static final int PROTOCOL_VERSION = 6;
+    public static final String FILM_CREATE_KEY = "together_create";
+    public static final int PROTOCOL_FILM_CREATE = 7;
+    public static final int PROTOCOL_VERSION = PROTOCOL_FILM_CREATE;
     /** Oldest client protocol this server talks to. Below this the client predates basic
      *  sync and the connection would only produce confusing partial behaviour; a warning is
      *  logged at hello rather than a kick. */
@@ -3667,12 +3667,15 @@ public class TogetherServerNetwork {
     }
 
     private static void handleFilmListChanged(MinecraftServer server, ServerPlayerEntity player, PacketByteBuf buf) {
-        server.execute(() -> {
-            for (ServerPlayerEntity other : server.getPlayerManager().getPlayerList()) {
-                if (other.getUuid().equals(player.getUuid())) continue;
-                TogetherServerNetworking.send((ServerPlayerEntity)other, (Identifier)CLIENT_FILM_LIST_CHANGED, (PacketByteBuf)PacketByteBufs.create());
+        server.execute(() -> broadcastFilmListChanged(server, player));
+    }
+
+    public static void broadcastFilmListChanged(MinecraftServer server, ServerPlayerEntity sender) {
+        for (ServerPlayerEntity other : server.getPlayerManager().getPlayerList()) {
+            if (!other.getUuid().equals(sender.getUuid())) {
+                TogetherServerNetworking.send(other, CLIENT_FILM_LIST_CHANGED, PacketByteBufs.create());
             }
-        });
+        }
     }
 
     private static void mergeFilms(Film stored, Film incoming, UUID playerId, boolean canManageLocks) {

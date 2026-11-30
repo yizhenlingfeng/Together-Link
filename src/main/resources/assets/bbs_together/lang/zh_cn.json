@@ -52,6 +52,7 @@
     "bbs_together.behaviors.details.time": "时间",
     "bbs_together.behaviors.details.timeline": "编辑时间线（%s）",
     "bbs_together.behaviors.no_permission": "没有权限",
+    "bbs_together.film_paste.failed": "无法创建场景「%s」。",
     "bbs_together.behaviors.offline": "（离线）",
     "bbs_together.behaviors.refresh": "刷新",
     "bbs_together.behaviors.search": "搜索行为...",

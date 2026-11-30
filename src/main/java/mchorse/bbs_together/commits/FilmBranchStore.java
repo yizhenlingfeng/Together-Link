@@ -6,11 +6,14 @@ import mchorse.bbs_mod.data.migration.SaveVersion;
 import mchorse.bbs_mod.data.types.BaseType;
 import mchorse.bbs_mod.data.types.MapType;
 import mchorse.bbs_mod.film.Film;
+import mchorse.bbs_mod.utils.manager.storage.CompressedDataStorage;
+import mchorse.bbs_together.utils.AssetPaths;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.util.Arrays;
@@ -304,6 +307,60 @@ public final class FilmBranchStore
         }
 
         return film;
+    }
+
+    /** Publish a new film's initial data before any editor opens it. */
+    public static synchronized boolean create(Film film)
+    {
+        String filmId = film.getId();
+        File root = BBSMod.getFilms().getFolder();
+        Path folder = AssetPaths.resolveSafe(root, filmId);
+        Path target = AssetPaths.resolveSafe(root, filmId + ".dat");
+
+        if (folder == null || target == null || Files.exists(folder) || Files.exists(target))
+        {
+            return false;
+        }
+
+        File sidecar = FilmFolders.sidecarFolder(filmId);
+        File history = FilmFolders.togetherFolder(filmId);
+        File legacy = FilmFolders.legacyFolder(filmId);
+        String branch = FilmCommitStore.BRANCH_MAIN;
+
+        if (Files.isSymbolicLink(sidecar.toPath()) || history.exists() || legacy.exists()
+            || DIRTY.contains(workspaceKey(filmId, branch)))
+        {
+            return false;
+        }
+
+        try
+        {
+            MapType data = film.toData().asMap();
+            SaveVersion.stamp(data);
+            Files.createDirectories(target.getParent());
+            Path staging = Files.createTempFile(target.getParent(), ".bbs-film-", ".tmp");
+
+            try
+            {
+                new CompressedDataStorage().save(staging.toFile(), data);
+                Files.move(staging, target);
+            }
+            finally
+            {
+                Files.deleteIfExists(staging);
+            }
+
+            /* An earlier branch query may have cached a blank placeholder for this name. */
+            WORKING.computeIfAbsent(filmId, key -> new HashMap<>()).put(branch, film);
+
+            return true;
+        }
+        catch (IOException e)
+        {
+            LOGGER.warn("[BBSTogether] Failed to create film " + filmId, e);
+
+            return false;
+        }
     }
 
     /** Serialized working film of one branch. */

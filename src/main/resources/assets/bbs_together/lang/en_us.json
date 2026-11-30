@@ -52,6 +52,7 @@
     "bbs_together.behaviors.details.time": "Time",
     "bbs_together.behaviors.details.timeline": "Edit timeline (%s)",
     "bbs_together.behaviors.no_permission": "No permission",
+    "bbs_together.film_paste.failed": "Could not create scene “%s”.",
     "bbs_together.behaviors.offline": "(offline)",
     "bbs_together.behaviors.refresh": "Refresh",
     "bbs_together.behaviors.search": "Search behaviors...",

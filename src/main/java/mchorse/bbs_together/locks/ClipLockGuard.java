@@ -331,6 +331,23 @@ public final class ClipLockGuard
         return lock != null && lock.automatic && lock.mode == AssetLockMode.WHITELIST && player.getUuid().equals(lock.owner);
     }
 
+    /** Automatic locks belong to the source editor's session. */
+    public static void prepareCopiedClip(Clip clip, boolean canManageLocks)
+    {
+        Map<String, BaseType> foreign = KeyframeLockData.foreignOrNull(clip);
+        ClipLockData lock = foreign == null ? null : ClipLockData.fromData(foreign.get(ClipLockData.KEY));
+
+        if (foreign != null && (!canManageLocks || (lock != null && lock.automatic)))
+        {
+            foreign.remove(ClipLockData.KEY);
+        }
+
+        if (!canManageLocks)
+        {
+            KeyframeLockGuard.stripLocks(clip);
+        }
+    }
+
     private static boolean validAutomaticLock(ServerPlayerEntity player, boolean wholeClip, BaseType payload)
     {
         return wholeClip && payload != null && payload.isMap() && validAutomaticLock(player, ClipLockData.read(payload.asMap()));

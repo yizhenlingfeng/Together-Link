@@ -13,7 +13,7 @@ Together Link (mod ID: `bbs_together`) is a multiplayer collaboration extension 
 | Universal | 1.20.1 – 1.20.4 | 17+ | >= 0.15.6 | >= 2.7-1.20.1 | Primary |
 | 1.21.11 compatibility | 1.21.11 | 21+ | >= 0.19.3 | 2.7-1.21.11 | Experimental |
 
-Current version: **2.1.1**. Fabric API is required; licensed under MIT.
+The current version is **2.1.2**. Fabric API is required. The mod is licensed under MIT.
 
 ## Feature overview
 
@@ -43,6 +43,7 @@ Current version: **2.1.1**. Fabric API is required; licensed under MIT.
 |---|---|
 | Film sync | Film selection, screen state, and keyframe/track edits are pushed in real time |
 | List sync | Every client refreshes after a film is added, renamed, or deleted |
+| Film copy and paste | Paste a copy from the multiplayer film list to keep its camera keyframes, actors, actor track animations, and description |
 | Film list | The left column shows each film's commit count, current branch, and latest commit time, with search, All/Shown/Current filters, and sorting by name, latest commit, or commit count |
 | Commits | Each film keeps a commit graph, snapshots, and diffs, up to 300 entries by default |
 | Save as commit | Saving appends the current edits as a commit on the player's current branch; periodic saves only refresh the working copy |
@@ -128,6 +129,7 @@ Current version: **2.1.1**. Fabric API is required; licensed under MIT.
 | Download assets from the server | ✅ | ✅ | ✅ |
 | Edit the morph list (create, rename, delete, group, change icon) | ❌ | ✅ | ✅ |
 | Edit films (save, rename, delete, create folders, replay properties, clip timeline) | ❌ | ✅ | ✅ |
+| Paste a film copy | ❌ | ✅ Requires film editing permission | ✅ |
 | Record takes (also needs the film domain) | ❌ | ✅ | ✅ |
 | Edit model blocks | ❌ | ✅ | ✅ |
 | Use the model editor, upload models | ❌ | ✅ | ✅ |
@@ -173,14 +175,14 @@ Feature domains: `morph`, `film`, `record`, `model_blocks`, `particles`, `model_
 | Step | Action |
 |---|---|
 | 1 | Install Minecraft 1.20.1 or 1.20.4, Fabric Loader, Fabric API, and the matching BBS FS version |
-| 2 | Put `together-link-2.1.1-1.20.1-1.20.4.jar` into the `mods/` folder on both client and server |
+| 2 | Put `together-link-2.1.2-1.20.1-1.20.4.jar` into the `mods/` folder on both client and server |
 | 3 | Start the server, then run `/bbsop <player> 2` from the console or as OP to set up an admin |
 | 4 | Connect all clients to the same server; client and server must run the same version |
 | 5 | Open the BBS dashboard to start collaborating |
 
 > Updating only the client has no effect: asset paths, permissions, CAS, tombstones, co-op recording locks, and other server-side checks all run on the server.
 >
-> The 1.21.11 compatibility build is installed the same way, but requires `together-link-2.1.1-1.21.11.jar` and BBS `2.7-1.21.11`. The 1.20.x and 1.21.11 builds are not interchangeable.
+> The 1.21.11 compatibility build is installed the same way, but requires `together-link-2.1.2-1.21.11.jar` and BBS `2.7-1.21.11`. The 1.20.x and 1.21.11 builds are not interchangeable.
 
 ## Configuration
 
@@ -220,7 +222,7 @@ Config file: `config/bbs/settings/bbs_together.json`.
 | Command | Description |
 |---|---|
 | `.\gradlew.bat build` | Build the universal artifact (1.20.1 / 1.20.4) |
-| `build/libs/together-link-2.1.1-1.20.1-1.20.4.jar` | Primary release artifact |
+| `build/libs/together-link-2.1.2-1.20.1-1.20.4.jar` | Primary release artifact |
 | `.\gradlew.bat build1204` | Compile-only verification for 1.20.4; the artifact has a `-verify` suffix and is not released |
 | `.\gradlew.bat runClient1204` | Start the 1.20.4 dev client (`run-1.20.4-client/`) |
 | `.\gradlew.bat runServer1204` | Start the 1.20.4 dev server (`run-1.20.4-server/`) |
@@ -278,6 +280,17 @@ Before a release, confirm each item:
 - [ ] The release jars are copied into `dist/`; when the BBS version changes, run the audit scripts under `scripts/audit/` first
 
 ## Changelog
+
+### v2.1.2
+
+#### Fixed
+
+- Fixed missing camera keyframes when pasting a film in multiplayer. The client opens the copy after the server saves the full film. The copy retains camera clips and keyframes, actors, actor track animations, and the film description.
+- BBSOP level 1 players with film editing permission can paste a film as a new copy. The server checks the destination name and write permission to protect existing films.
+
+#### Compatibility
+
+- Update both the client and server to 2.1.2 to enable the new multiplayer film paste flow.
 
 ### v2.1.1
 

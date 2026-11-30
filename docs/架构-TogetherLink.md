@@ -80,6 +80,8 @@
 | 模型删除 | `s_model_delete_request`、`s_model_delete_decision`、`c_model_deleted` |
 | 回放合并 | `c_merge_replays` |
 
+协议版本 7 的联机影片粘贴复用 BBS 的影片管理保存请求。服务端检查目标并保存完整副本，再通过原有回调返回创建结果。
+
 ## Mixin 分布
 
 共 72 个 mixin 类：服务端 12、客户端 60。1.21.11 副本少一个渲染类。按功能域分组如下。

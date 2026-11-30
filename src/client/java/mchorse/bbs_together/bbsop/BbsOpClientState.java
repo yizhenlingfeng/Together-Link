@@ -52,6 +52,15 @@ public final class BbsOpClientState
      */
     public static boolean canEdit(String domainId)
     {
+        return canEditDomain(BbsOpDomain.byId(domainId))
+            && (!BbsOpDomain.FILM.id.equals(domainId)
+                || !TogetherClientNetwork.isConnected()
+                || !AssetLockClient.isCurrentFilmLocked());
+    }
+
+    /** Domain permission before applying the lock on a particular asset. */
+    public static boolean canEditDomain(BbsOpDomain domain)
+    {
         if (!TogetherClientNetwork.isConnected())
         {
             return true;
@@ -59,15 +68,7 @@ public final class BbsOpClientState
 
         Set<String> current = whitelist;
 
-        if (!BbsOpPermission.canEdit(level, BbsOpDomain.byId(domainId), current != null, current))
-        {
-            return false;
-        }
-
-        /* A per-asset lock narrows the domain further: a level-1 editor looking at a
-         * locked film gets the same read-only UI a level-0 player sees. Admins bypass
-         * locks above, and the server re-checks every write anyway. */
-        return !(BbsOpDomain.FILM.id.equals(domainId) && AssetLockClient.isCurrentFilmLocked());
+        return BbsOpPermission.canEdit(level, domain, current != null, current);
     }
 
     /**

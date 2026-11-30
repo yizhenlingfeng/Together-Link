@@ -7,28 +7,34 @@ import mchorse.bbs_mod.data.types.ByteType;
 import mchorse.bbs_mod.data.types.MapType;
 import mchorse.bbs_mod.film.Film;
 import mchorse.bbs_mod.film.FilmManager;
-import mchorse.bbs_together.commits.FilmBranchStore;
-import mchorse.bbs_together.commits.FilmCommitStore;
+import mchorse.bbs_mod.film.replays.Replay;
 import mchorse.bbs_mod.network.ServerNetwork;
 import mchorse.bbs_mod.settings.values.core.ValueGroup;
 import mchorse.bbs_mod.utils.DataPath;
 import mchorse.bbs_mod.utils.PermissionUtils;
+import mchorse.bbs_mod.utils.clips.Clip;
 import mchorse.bbs_mod.utils.repos.RepositoryOperation;
-import mchorse.bbs_together.behaviors.ModelBlockTracker;
 import mchorse.bbs_together.bbsop.BbsOpDomain;
 import mchorse.bbs_together.bbsop.BbsOpManager;
+import mchorse.bbs_together.behaviors.ModelBlockTracker;
+import mchorse.bbs_together.commits.FilmBranchStore;
+import mchorse.bbs_together.commits.FilmCommitStore;
 import mchorse.bbs_together.locks.AssetLockManager;
 import mchorse.bbs_together.locks.AssetLockType;
+import mchorse.bbs_together.locks.ClipLockGuard;
+import mchorse.bbs_together.locks.KeyframeLockGuard;
 import mchorse.bbs_together.network.FilmLoadContext;
 import mchorse.bbs_together.network.FilmWriteGuard;
 import mchorse.bbs_together.network.ServerCrusherPool;
 import mchorse.bbs_together.network.TogetherServerNetwork;
+import mchorse.bbs_together.utils.AssetPaths;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.network.PacketByteBuf;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.util.math.BlockPos;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
@@ -200,6 +206,25 @@ public class ServerNetworkBbsOpMixin
 
                     case SAVE:
                     {
+                        if (data.getBool(TogetherServerNetwork.FILM_CREATE_KEY))
+                        {
+                            if (callbackId < 0)
+                            {
+                                return;
+                            }
+
+                            boolean created = together$createFilm(player, id, data.get("data"));
+
+                            ServerNetwork.sendManagerData(player, callbackId, op, new ByteType(created));
+
+                            if (created)
+                            {
+                                TogetherServerNetwork.broadcastFilmListChanged(server, player);
+                            }
+
+                            break;
+                        }
+
                         if (!mayEditFilms)
                         {
                             return;
@@ -358,6 +383,45 @@ public class ServerNetworkBbsOpMixin
                 FilmLoadContext.clear();
             }
         });
+    }
+
+    @Unique
+    private static boolean together$createFilm(ServerPlayerEntity player, String id, BaseType data)
+    {
+        if (data == null || !data.isMap() || !AssetPaths.isPublishable(id)
+            || !FilmWriteGuard.canWrite(player, id, FilmCommitStore.BRANCH_MAIN))
+        {
+            return false;
+        }
+
+        try
+        {
+            Film film = new Film();
+            film.setId(id);
+            film.fromData(data);
+            boolean canManageLocks = BbsOpManager.canManage(player);
+
+            for (Clip clip : film.camera.get())
+            {
+                ClipLockGuard.prepareCopiedClip(clip, canManageLocks);
+            }
+
+            if (!canManageLocks)
+            {
+                for (Replay replay : film.replays.getList())
+                {
+                    KeyframeLockGuard.stripLocks(replay);
+                }
+            }
+
+            return FilmBranchStore.create(film);
+        }
+        catch (RuntimeException e)
+        {
+            LOGGER.warn("[BBSTogether] Failed to prepare new film " + id, e);
+
+            return false;
+        }
     }
 
     /**
