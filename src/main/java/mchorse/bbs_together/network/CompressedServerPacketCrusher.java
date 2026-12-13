@@ -16,25 +16,11 @@ public class CompressedServerPacketCrusher extends SafeServerPacketCrusher
     @Override
     protected void sendBuffer(PlayerEntity entity, Identifier identifier, PacketByteBuf buf)
     {
-        /* A chunk over the vanilla 32 KiB inbound limit would make the receiving client error
-         * out and drop the connection. Drop it here instead; the crusher keeps every chunk
-         * well under the limit, so this only catches a path that bypassed its split. */
-        if (!PacketSizeGuard.fits(buf.readableBytes()))
-        {
-            PacketSizeGuard.warn(identifier, buf.readableBytes());
-
-            return;
-        }
-
+        if (!PacketSizeGuard.allow(identifier, buf.readableBytes())) return;
         TogetherServerNetworking.send((ServerPlayerEntity) entity, identifier, buf);
     }
 
-    /**
-     * Hands the whole payload to the crusher, which splits it into chunks of at most 30,000 bytes
-     * plus a 16-byte header. The per-chunk check in {@link #sendBuffer} covers the actual encoder
-     * limit, so there is no whole-payload check here — doing it before the split rejected every
-     * large transfer (asset slices, films, manifests) while the split already made it safe.
-     */
+    /** The size limit applies to individual chunks, including the final chunk's metadata. */
     public void sendGuarded(PlayerEntity target, Identifier identifier, byte[] bytes, Consumer<PacketByteBuf> consumer)
     {
         this.send(target, identifier, bytes, consumer);

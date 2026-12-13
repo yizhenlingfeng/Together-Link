@@ -124,6 +124,8 @@ public final class CoopClient {
 
     public static volatile Invite pendingInvite;
     public static volatile Room room;
+    private static UUID filmRequest;
+    private static Film preparedFilm;
     /** A room arrived while a non-BBS screen (chat, inventory) was open; open when free. */
     public static volatile boolean roomPendingOpen = false;
     /** Room the player closed on purpose; late broadcasts for it must not pop the panel back up. */
@@ -221,7 +223,7 @@ public final class CoopClient {
     }
 
     public static void sendPick(long sessionId, int index) {
-        if (!TogetherClientNetwork.isConnected()) {
+        if (!TogetherClientNetwork.isConnected() || room == null || room.id != sessionId || room.isRecording()) {
             return;
         }
 
@@ -229,6 +231,13 @@ public final class CoopClient {
 
         buf.writeLong(sessionId);
         buf.writeInt(index);
+        if (index >= 0) {
+            if (preparedFilm == null) {
+                FilmTransferClient.cancelCoop();
+                filmRequest = UUID.randomUUID();
+            }
+            buf.writeUuid(filmRequest);
+        }
 
         TogetherClientNetworking.send(TogetherServerNetwork.SERVER_COOP_PICK, buf);
     }
@@ -292,14 +301,19 @@ public final class CoopClient {
      * ===================================================================================== */
 
     public static void handleRequest(MinecraftClient client, PacketByteBuf buf) {
+        TogetherClientConsent.Session session = TogetherClientConsent.session();
         final long id = buf.readLong();
         final UUID host = buf.readUuid();
         final String hostName = buf.readString(256);
         final String filmId = buf.readString(256);
         final long durationMs = buf.readLong();
-        final String hostBranch = buf.isReadable() ? buf.readString(256) : "";
+        final String hostBranch = buf.readString(256);
 
-        client.execute(() -> pendingInvite = new Invite(id, host, hostName, filmId, hostBranch, durationMs));
+        client.execute(() -> {
+            if (session != null && session.active()) {
+                pendingInvite = new Invite(id, host, hostName, filmId, hostBranch, durationMs);
+            }
+        });
     }
 
     public static void handleRequestClosed(MinecraftClient client, PacketByteBuf buf) {
@@ -313,6 +327,7 @@ public final class CoopClient {
     }
 
     public static void handleRoom(MinecraftClient client, PacketByteBuf buf) {
+        TogetherClientConsent.Session session = TogetherClientConsent.session();
         final long id = buf.readLong();
         final int phase = buf.readByte();
         final String filmId = buf.readString(256);
@@ -332,74 +347,61 @@ public final class CoopClient {
             members.add(new RoomMember(buf.readUuid(), buf.readString(256), buf.readInt()));
         }
 
-        /* Progress tail. Same packet, appended fields: an older server simply stops here
-         * and everything below stays at its neutral value. */
-        long recordingElapsedMs = buf.isReadable(8) ? buf.readLong() : 0L;
-        String branch = buf.isReadable() ? buf.readString(256) : "";
+        long recordingElapsedMs = buf.readLong();
+        String branch = buf.readString(256);
         List<RoomMember> submitted = new ArrayList<>();
 
-        if (buf.isReadable(4)) {
-            int submittedCount = buf.readInt();
-
-            for (int i = 0; i < submittedCount; i++) {
-                submitted.add(new RoomMember(buf.readUuid(), buf.readString(256), buf.readInt()));
-            }
+        int submittedCount = buf.readInt();
+        for (int i = 0; i < submittedCount; i++) {
+            submitted.add(new RoomMember(buf.readUuid(), buf.readString(256), buf.readInt()));
         }
 
         List<RoomMember> invited = new ArrayList<>();
 
-        if (buf.isReadable(4)) {
-            int invitedCount = buf.readInt();
-
-            for (int i = 0; i < invitedCount; i++) {
-                invited.add(new RoomMember(buf.readUuid(), buf.readString(256), -1));
-            }
+        int invitedCount = buf.readInt();
+        for (int i = 0; i < invitedCount; i++) {
+            invited.add(new RoomMember(buf.readUuid(), buf.readString(256), -1));
         }
 
-        final List<RoomMember> submittedF = submitted;
-        final List<RoomMember> invitedF = invited;
-        final long elapsedF = recordingElapsedMs;
-        final String branchF = branch;
-
         client.execute(() -> {
+            if (session == null || !session.active() || dismissedRoomId == id) return;
             Room existing = room;
-            Room next = new Room(id, phase, filmId, host, labels, members, elapsedF, branchF, submittedF, invitedF);
+            Room next = new Room(id, phase, filmId, host, labels, members, recordingElapsedMs, branch, submitted, invited);
 
             /* Carry the mice over: the room broadcast replaces state wholesale, and the
              * mice trickle in on their own rhythm. */
             if (existing != null && existing.id == id) {
                 next.mice.putAll(existing.mice);
+            } else {
+                clearPreparedFilm();
             }
 
             room = next;
-
-            boolean dismissed = dismissedRoomId == id;
-
-            if (!dismissed) {
-                /* Another room: the dismissal of the closed one no longer applies. */
-                dismissedRoomId = -1L;
-            }
+            dismissedRoomId = -1L;
 
             /* A member who still owes a take has to be in the world, so the room steps aside
              * there; everyone else - already handed in, or watching - keeps it as a progress board. */
             if (owesTake(next)) {
                 closeRoomScreen();
-            } else if (!dismissed && !roomPendingOpen) {
+            } else if (!roomPendingOpen) {
                 openRoomScreen();
             }
         });
     }
 
     public static void handleEnd(MinecraftClient client, PacketByteBuf buf) {
+        TogetherClientConsent.Session session = TogetherClientConsent.session();
         final long id = buf.readLong();
         final int reason = buf.readByte();
 
         client.execute(() -> {
+            if (session == null || !session.active()) return;
             if (pendingInvite != null && pendingInvite.id == id) {
                 pendingInvite = null;
             }
 
             if (room != null && room.id == id) {
+                clearPreparedFilm();
                 room = null;
                 roomPendingOpen = false;
                 closeRoomScreen();
@@ -437,9 +439,11 @@ public final class CoopClient {
     }
 
     public static void reset() {
+        clearPreparedFilm();
         pendingInvite = null;
         room = null;
         roomPendingOpen = false;
+        closeRoomScreen();
         dismissedRoomId = -1L;
         prevAccept = false;
         prevDeny = false;
@@ -488,11 +492,13 @@ public final class CoopClient {
     public static void dismissRoom() {
         Room current = room;
 
+        if (preparedFilm != null && TogetherClientNetwork.recordingSessionActive) return;
         if (current != null) {
             dismissedRoomId = current.id;
             sendLeave(current.id);
         }
 
+        clearPreparedFilm();
         room = null;
         roomPendingOpen = false;
         closeRoomScreen();
@@ -521,6 +527,7 @@ public final class CoopClient {
 
         dismissedRoomId = current.id;
         sendLeave(current.id);
+        clearPreparedFilm();
         room = null;
         roomPendingOpen = false;
     }
@@ -706,25 +713,59 @@ public final class CoopClient {
         tryOpenPendingRoom();
     }
 
-    /* =====================================================================================
-     *  Recording start (c_coop_begin) — mirrors the remote-toggle lambda
-     * ===================================================================================== */
+    private static void clearPreparedFilm() {
+        FilmTransferClient.cancelCoop();
+        filmRequest = null;
+        preparedFilm = null;
+    }
+
+    static boolean awaitingFilm(FilmTransferOffer offer) {
+        Room current = room;
+        return current != null && !current.isRecording() && current.hasMember(playerId())
+            && current.filmId.equals(offer.film()) && current.branch.equals(offer.branch())
+            && preparedFilm == null && offer.request().equals(filmRequest);
+    }
+
+    static void prepareFilm(FilmTransferOffer offer, MapType data) {
+        Film film = new Film();
+        film.setId(offer.film());
+        try {
+            film.fromData(data);
+            if (film.replays.getList().size() != room.replayLabels.size()) {
+                sendMessage("bbs_together.coop.notify.begin_failed");
+                return;
+            }
+        } catch (RuntimeException error) {
+            LOGGER.warn("[BBSTogether] Cannot load coop film " + offer.film(), error);
+            sendMessage("bbs_together.coop.notify.begin_failed");
+            return;
+        }
+
+        // Keep this take independent of older copies in the editor, cache or local repository.
+        preparedFilm = film;
+        TogetherClientNetwork.acceptCoopFilm(offer, data);
+        PacketByteBuf ready = PacketByteBufs.create();
+        ready.writeLong(room.id);
+        ready.writeUuid(offer.request());
+        TogetherClientNetworking.send(TogetherServerNetwork.SERVER_COOP_READY, ready);
+    }
 
     public static void handleBegin(MinecraftClient client, PacketByteBuf buf) {
+        TogetherClientConsent.Session session = TogetherClientConsent.session();
         final long id = buf.readLong();
         final String filmId = buf.readString(256);
         final int replayIndex = buf.readInt();
+        final UUID request = buf.readUuid();
 
         client.execute(() -> {
             Room current = room;
 
-            if (current == null || current.id != id) {
+            if (session == null || !session.active() || current == null || current.id != id
+                || current.isRecording() || !current.filmId.equals(filmId) || !request.equals(filmRequest)) {
                 return;
             }
 
-            /* The film the take records into: the editor's copy, the copy the server sent for
-             * this session's branch, or the file on disk. */
-            Film film = resolveSessionFilm(filmId);
+            Film film = preparedFilm;
 
             if (film == null || replayIndex < 0 || replayIndex >= film.replays.getList().size()) {
                 LOGGER.warn("[BBSTogether] Coop begin failed for film " + filmId + ", replay " + replayIndex
@@ -735,7 +776,6 @@ public final class CoopClient {
 
             Films films = BBSModClient.getFilms();
             TogetherClientNetwork.lastLocalReplayIdx = replayIndex;
-            mchorse.bbs_together.FilmSnapshotClient.sendRecordingBaselineSnapshot(filmId, film);
             films.startRecording(film, replayIndex, 0);
             TogetherClientNetwork.recordingSessionActive = true;
 
@@ -744,57 +784,8 @@ public final class CoopClient {
         });
     }
 
-    /**
-     * The film a take records into: the editor's copy, the copy the server sent for the session's
-     * branch, or the file on disk. An invitee that never opened the film has no local file at all,
-     * so the copy arriving with the begin packet is what makes its take possible.
-     */
-    private static Film resolveSessionFilm(String filmId) {
-        return resolveFilm(filmId, true);
-    }
-
-    /**
-     * Look-only sibling of {@link #resolveSessionFilm(String)} for the room's previews: it never
-     * writes a received copy to disk, so opening the room cannot overwrite an unsaved film.
-     * Returns null when no copy is available yet and the caller retries.
-     */
     public static Film previewFilm(String filmId) {
-        try {
-            return resolveFilm(filmId, false);
-        } catch (Exception exception) {
-            return null;
-        }
-    }
-
-    private static Film resolveFilm(String filmId, boolean save) {
-        UIFilmPanel panel = CommitUi.filmPanel();
-        Object panelData = panel == null ? null : panel.getData();
-
-        if (panelData instanceof Film film && filmId.equals(film.getId())) {
-            return film;
-        }
-
-        MapType received = TogetherClientNetwork.cachedFilmData(filmId);
-
-        if (received != null) {
-            try {
-                Film film = new Film();
-
-                film.setId(filmId);
-                film.fromData(received);
-
-                if (save) {
-                    /* Saved from a copy: saving stamps a format version into the data. */
-                    TogetherClientNetwork.saveReceivedFilm(filmId, (MapType) received.copy());
-                }
-
-                return film;
-            } catch (Exception exception) {
-                /* Unreadable cached data falls back to the local file. */
-            }
-        }
-
-        return (Film) mchorse.bbs_mod.BBSMod.getFilms().load(filmId);
+        return preparedFilm != null && preparedFilm.getId().equals(filmId) ? preparedFilm : null;
     }
 
     private static void sendMessage(String key) {

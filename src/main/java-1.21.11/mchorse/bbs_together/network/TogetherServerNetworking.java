@@ -36,8 +36,17 @@ public final class TogetherServerNetworking
 
         ServerPlayNetworking.registerGlobalReceiver(TogetherPayloads.idFor(id), (payload, context) -> {
             ServerPlayerEntity player = context.player();
-
-            receiver.receive(context.server(), player, player.networkHandler, payload.asPacketByteBuf(), context.responseSender());
+            MinecraftServer server = context.server();
+            ServerPlayNetworkHandler handler = player.networkHandler;
+            PacketSender responseSender = context.responseSender();
+            PacketByteBuf buf = payload.asPacketByteBuf();
+            try {
+                if (TogetherWire.isHandshake(id) || TogetherWire.unwrap(buf, TogetherWire.session(player))) {
+                    receiver.receive(server, player, handler, buf, responseSender);
+                }
+            } finally {
+                buf.release();
+            }
         });
     }
 
@@ -45,11 +54,21 @@ public final class TogetherServerNetworking
     {
         TogetherPayloads.ensureRegistered(id);
 
-        ServerPlayNetworking.send(player, TogetherPayload.from(buf, TogetherPayloads.idFor(id)));
+        boolean handshake = TogetherWire.isHandshake(id);
+        java.util.UUID session = TogetherWire.session(player);
+        if (!canSend(player, id) || !handshake && session == null) {
+            return;
+        }
+        PacketByteBuf out = handshake ? buf : TogetherWire.envelope(session, buf);
+        try {
+            ServerPlayNetworking.send(player, TogetherPayload.from(out, TogetherPayloads.idFor(id)));
+        } finally {
+            if (out != buf) out.release();
+        }
     }
 
     public static boolean canSend(ServerPlayerEntity player, Identifier id)
     {
-        return ServerPlayNetworking.canSend(player, id);
+        return ServerPlayNetworking.canSend(player, TogetherWire.channel(id));
     }
 }

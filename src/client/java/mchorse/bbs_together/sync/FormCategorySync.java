@@ -4,31 +4,18 @@ import mchorse.bbs_mod.BBSMod;
 import mchorse.bbs_mod.BBSModClient;
 import mchorse.bbs_mod.forms.FormCategories;
 import mchorse.bbs_mod.forms.sections.UserFormSection;
+import mchorse.bbs_together.utils.FileHashes;
 
 import java.io.File;
-import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
-import java.security.MessageDigest;
 import java.util.Collection;
 import java.util.HashSet;
-import java.util.Locale;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/**
- * Shares the user form categories ("类别" folders in the form palette) through the asset folder.
- *
- * <p>BBS keeps them in {@code config/bbs/settings/forms/N.json}, which no part of the asset sync
- * ever looks at, so a category authored on one machine never reached anybody else. The files are
- * self-contained JSON named by index, so pointing BBS at {@code assets/form_categories/N.json}
- * hands them the whole existing pipeline: sha1 comparison, mtime arbitration, sliced transfer,
- * upload permission and the sync watcher.</p>
- *
- * <p>The redirect lives in {@code UserFormSectionCategoriesPathMixin}; this class covers what that
- * pipeline does not: moving existing categories over once, and re-reading them after a download.</p>
- */
+/** Migrates BBS form categories to the shared asset folder and reloads approved changes. */
 public final class FormCategorySync
 {
     private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/FormCategorySync");
@@ -43,9 +30,6 @@ public final class FormCategorySync
 
     private static boolean migrated;
     private static long reloadAt;
-
-    /** Category count the server reported last time, or -1 before the first manifest. */
-    private static int lastServerCount = -1;
 
     private FormCategorySync()
     {}
@@ -218,31 +202,12 @@ public final class FormCategorySync
         return highest + 1;
     }
 
-    /**
-     * Drops local category files that the server used to have and no longer does.
-     *
-     * <p>Deletion is the one thing the asset pipeline cannot express: a file that is gone from the
-     * server is simply not in the manifest, so a client keeps it, and it ends up sitting next to the
-     * categories that shifted down into its place (and gets uploaded right back). Files are named by
-     * index, so a smaller count means one went away. The pruning is deliberately narrow, since a
-     * file alone cannot say whether it disappeared on the server or was created here just now:</p>
-     *
-     * <ul>
-     * <li>only while the count goes down, so a fresh, not yet uploaded category is never touched;</li>
-     * <li>only indices below the previously reported count, which is all that was ever on the server;</li>
-     * <li>only when the file's sha1 is absent from the manifest too, so a shifted-down category stays;</li>
-     * <li>never when the server reports zero, which just means it never had any.</li>
-     * </ul>
-     */
-    public static synchronized void pruneTo(int serverCount, Collection<String> serverSha1)
+    /** Finds stale local category files after a manifest shrinks. The caller reviews the paths before deleting them. */
+    public static Set<String> stalePaths(int previous, int serverCount, Collection<String> serverSha1)
     {
-        int previous = lastServerCount;
-
-        lastServerCount = serverCount;
-
         if (previous < 0 || serverCount <= 0 || serverCount >= previous || serverCount >= MAX_CATEGORIES)
         {
-            return;
+            return Set.of();
         }
 
         File directory = directory();
@@ -250,79 +215,28 @@ public final class FormCategorySync
 
         if (files == null)
         {
-            return;
+            return Set.of();
         }
 
-        Set<String> hashes = new HashSet<>();
-
-        if (serverSha1 != null)
-        {
-            for (String sha1 : serverSha1)
-            {
-                if (sha1 != null && !sha1.isEmpty())
-                {
-                    hashes.add(sha1.toLowerCase(Locale.ROOT));
-                }
-            }
-        }
-
-        boolean removed = false;
+        Set<String> hashes = new HashSet<>(serverSha1);
+        Set<String> stale = new HashSet<>();
 
         for (File file : files)
         {
             int index = parseIndex(file.getName());
 
-            if (index < serverCount || index >= previous)
+            if (index >= serverCount && index < previous && Files.isRegularFile(file.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS))
             {
-                continue;
-            }
+                String sha1 = FileHashes.sha1(file.toPath());
 
-            String sha1 = sha1Of(file);
-
-            if (sha1 == null || hashes.contains(sha1))
-            {
-                continue;
-            }
-
-            if (file.delete())
-            {
-                removed = true;
-                LOGGER.warn("[BBS Assets] Dropped stale form category " + file.getName());
+                if (sha1 != null && !hashes.contains(sha1))
+                {
+                    stale.add(FOLDER + "/" + file.getName());
+                }
             }
         }
 
-        if (removed)
-        {
-            requestReload();
-        }
-    }
-
-    private static String sha1Of(File file)
-    {
-        try (InputStream input = Files.newInputStream(file.toPath()))
-        {
-            MessageDigest digest = MessageDigest.getInstance("SHA-1");
-            byte[] buffer = new byte[8192];
-
-            for (int read = input.read(buffer); read > 0; read = input.read(buffer))
-            {
-                digest.update(buffer, 0, read);
-            }
-
-            StringBuilder builder = new StringBuilder();
-
-            for (byte value : digest.digest())
-            {
-                builder.append(Character.forDigit((value >> 4) & 0xF, 16));
-                builder.append(Character.forDigit(value & 0xF, 16));
-            }
-
-            return builder.toString();
-        }
-        catch (Exception e)
-        {
-            return null;
-        }
+        return stale;
     }
 
     private static int parseIndex(String name)

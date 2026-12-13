@@ -41,16 +41,6 @@ public class CompressedClientPacketCrusher extends ClientPacketCrusher
     @Override
     protected void sendBuffer(PlayerEntity entity, Identifier identifier, PacketByteBuf buf)
     {
-        /* A chunk over the vanilla inbound limit would make the server error out and drop the
-         * connection. Drop it here instead; the crusher keeps every chunk well under the limit,
-         * so this only catches a path that bypassed its split. */
-        if (!PacketSizeGuard.fits(buf.readableBytes()))
-        {
-            PacketSizeGuard.warn(identifier, buf.readableBytes());
-
-            return;
-        }
-
         TogetherClientNetworking.send(identifier, buf);
     }
 

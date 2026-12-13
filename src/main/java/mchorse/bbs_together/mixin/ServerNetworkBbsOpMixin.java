@@ -187,7 +187,9 @@ public class ServerNetworkBbsOpMixin
                 {
                     case LOAD:
                     {
-                        Film film = films.load(id);
+                        boolean reviewed = mchorse.bbs_together.network.TogetherWire.session(player) != null
+                            && !mchorse.bbs_together.network.FilmTransferServer.isLocal(server, player);
+                        Film film = reviewed ? null : films.load(id);
 
                         ServerNetwork.sendManagerData(player, callbackId, op, film == null ? new ByteType(false) : film.toData());
                         break;

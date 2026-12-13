@@ -31,16 +31,26 @@ public final class TogetherServerNetworking
 
     public static void register(Identifier id, Receiver receiver)
     {
-        ServerPlayNetworking.registerGlobalReceiver(id, receiver::receive);
+        ServerPlayNetworking.registerGlobalReceiver(TogetherWire.channel(id), (server, player, handler, buf, responseSender) -> {
+            if (TogetherWire.isHandshake(id) || TogetherWire.unwrap(buf, TogetherWire.session(player))) {
+                receiver.receive(server, player, handler, buf, responseSender);
+            }
+        });
     }
 
     public static void send(ServerPlayerEntity player, Identifier id, PacketByteBuf buf)
     {
-        ServerPlayNetworking.send(player, id, buf);
+        boolean handshake = TogetherWire.isHandshake(id);
+        java.util.UUID session = TogetherWire.session(player);
+        if (!canSend(player, id) || !handshake && session == null) {
+            return;
+        }
+        PacketByteBuf out = handshake ? buf : TogetherWire.envelope(session, buf);
+        ServerPlayNetworking.send(player, TogetherWire.channel(id), out);
     }
 
     public static boolean canSend(ServerPlayerEntity player, Identifier id)
     {
-        return ServerPlayNetworking.canSend(player, id);
+        return ServerPlayNetworking.canSend(player, TogetherWire.channel(id));
     }
 }

@@ -1,275 +1,124 @@
 package mchorse.bbs_together;
 
-import mchorse.bbs_together.network.TogetherClientNetworking;
-
-import java.lang.reflect.Field;
 import java.util.Collections;
-import java.util.Map;
-import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import mchorse.bbs_mod.BBSModClient;
 import mchorse.bbs_mod.film.Film;
 import mchorse.bbs_mod.film.replays.Replay;
-import mchorse.bbs_mod.network.ClientPacketCrusher;
 import mchorse.bbs_mod.ui.dashboard.UIDashboard;
 import mchorse.bbs_mod.ui.film.UIFilmPanel;
-import mchorse.bbs_mod.ui.framework.UIBaseMenu;
 import mchorse.bbs_mod.ui.framework.UIScreen;
-import mchorse.bbs_together.FilmChannels;
-import mchorse.bbs_together.ReplayIndexes;
+import mchorse.bbs_together.network.TogetherClientConsent;
 import mchorse.bbs_together.network.TogetherClientNetwork;
+import mchorse.bbs_together.network.TogetherClientNetworking;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.util.Identifier;
 import net.minecraft.client.MinecraftClient;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import net.minecraft.network.PacketByteBuf;
 
+/** Keeps editor membership and the last local snapshot in sync when the dashboard is hidden. */
 public final class FilmSnapshotClient {
-    private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/FilmSnapshotClient");
-    private static volatile boolean clientReceiversRegistered;
-    private static volatile String closeSuppressFilmId;
-    private static volatile long closeSuppressUntil;
-    private static volatile String lastLeaveSnapshotFilmId;
-    private static volatile long lastLeaveSnapshotAt;
-    private static volatile String smallReenterAppearSkipFilmId;
-    private static volatile long smallReenterAppearSkipUntil;
+    private static String closeSuppressFilmId = "";
+    private static long closeSuppressUntil;
+    private static String lastLeaveSnapshotFilmId = "";
+    private static long lastLeaveSnapshotAt;
+    private static String reenterFilmId = "";
+    private static long reenterUntil;
 
-    private FilmSnapshotClient() {
-    }
-
-    public static void registerReceivers() {
-        if (clientReceiversRegistered) {
-            return;
-        }
-        clientReceiversRegistered = true;
-        TogetherClientNetworking.register((Identifier)FilmChannels.CLIENT_FILM_JOIN_SOURCE_REQUEST, (class_3102, class_6342, class_25402, packetSender) -> {
-            UUID uUID = class_25402.readUuid();
-            String string = class_25402.readString();
-            class_3102.execute(() -> FilmSnapshotClient.sendOpenFilmSnapshotTo(uUID, string));
-        });
-    }
+    private FilmSnapshotClient() {}
 
     public static void resetState() {
         closeSuppressFilmId = "";
         closeSuppressUntil = 0L;
         lastLeaveSnapshotFilmId = "";
         lastLeaveSnapshotAt = 0L;
-        smallReenterAppearSkipFilmId = "";
-        smallReenterAppearSkipUntil = 0L;
+        reenterFilmId = "";
+        reenterUntil = 0L;
     }
 
-    public static void sendFilmJoinRequest(String string) {
-        if (!TogetherClientNetwork.isConnected()) {
-            return;
-        }
-        String string2 = string == null ? "" : string;
-        PacketByteBuf class_25402 = PacketByteBufs.create();
-        class_25402.writeString(string2);
-        TogetherClientNetworking.send((Identifier)FilmChannels.SERVER_FILM_JOIN_REQUEST, (PacketByteBuf)class_25402);
+    public static void sendFilmJoinRequest(String filmId) {
+        if (!TogetherClientNetwork.isConnected()) return;
+        PacketByteBuf buf = PacketByteBufs.create();
+        buf.writeString(filmId == null ? "" : filmId);
+        TogetherClientNetworking.send(FilmChannels.SERVER_FILM_JOIN_REQUEST, buf);
     }
 
-    private static void sendFilmLeaveSnapshot(String string, Film film) {
-        if (!TogetherClientNetwork.isConnected() || MinecraftClient.getInstance().player == null || string == null || string.isEmpty() || film == null) {
-            return;
-        }
-        long l = System.currentTimeMillis();
-        if (string.equals(lastLeaveSnapshotFilmId) && l - lastLeaveSnapshotAt < 500L) {
-            return;
-        }
-        lastLeaveSnapshotFilmId = string;
-        lastLeaveSnapshotAt = l;
-        try {
-            FilmSnapshotClient.getClientPacketCrusher().send((PlayerEntity)MinecraftClient.getInstance().player, FilmChannels.SERVER_FILM_LEAVE_SNAPSHOT, film.toData(), class_25402 -> {
-                class_25402.writeString(string);
-                class_25402.writeString(TogetherClientNetwork.filmBranch(string));
-            });
-        }
-        catch (ReflectiveOperationException reflectiveOperationException) {
-            LOGGER.warn("reflectiveOperationException", reflectiveOperationException);
-        }
-    }
-
-    public static void sendRecordingBaselineSnapshot(String string, Film film) {
-        if (!TogetherClientNetwork.isConnected() || MinecraftClient.getInstance().player == null || string == null || string.isEmpty() || film == null) {
-            return;
-        }
-        try {
-            FilmSnapshotClient.getClientPacketCrusher().send((PlayerEntity)MinecraftClient.getInstance().player, FilmChannels.SERVER_RECORDING_BASELINE_SNAPSHOT, film.toData(), class_25402 -> {
-                class_25402.writeString(string);
-                class_25402.writeString(TogetherClientNetwork.filmBranch(string));
-            });
-        }
-        catch (ReflectiveOperationException reflectiveOperationException) {
-            LOGGER.warn("reflectiveOperationException", reflectiveOperationException);
-        }
+    public static void sendRecordingBaselineSnapshot(String filmId, Film film) {
+        TogetherClientNetwork.sendFilmSnapshot(FilmChannels.SERVER_RECORDING_BASELINE_SNAPSHOT, filmId, film);
     }
 
     public static void sendCachedFilmSmallExit() {
-        UIFilmPanel uIFilmPanel = FilmSnapshotClient.getOpenFilmPanel();
-        if (uIFilmPanel == null || uIFilmPanel.getData() == null) {
-            return;
+        UIFilmPanel panel = getOpenFilmPanel();
+        if (panel == null || panel.getData() == null || !TogetherClientNetwork.isConnected()) return;
+        Film film = (Film)panel.getData();
+        String id = film.getId();
+        if (id == null || id.isEmpty()) return;
+
+        long now = System.currentTimeMillis();
+        if (!id.equals(lastLeaveSnapshotFilmId) || now - lastLeaveSnapshotAt >= 500L) {
+            if (TogetherClientNetwork.sendFilmSnapshot(FilmChannels.SERVER_FILM_LEAVE_SNAPSHOT, id, film)) {
+                lastLeaveSnapshotFilmId = id;
+                lastLeaveSnapshotAt = now;
+            }
         }
-        Film film = (Film)uIFilmPanel.getData();
-        String string = film.getId();
-        if (string == null || string.isEmpty()) {
-            return;
+        if (id.equals(lastLeaveSnapshotFilmId) && now - lastLeaveSnapshotAt < 500L) {
+            closeSuppressFilmId = id;
+            closeSuppressUntil = now + 5000L;
         }
-        FilmSnapshotClient.sendFilmLeaveSnapshot(string, film);
-        FilmSnapshotClient.markCloseSaveBroadcastSuppressed(string);
-        FilmSnapshotClient.sendFilmJoinRequest("");
-        TogetherClientNetwork.sendReplaySelection(string, -1);
-        TogetherClientNetwork.sendCursorPosition(string, -1, -1.0f, -1.0f, Collections.emptyList(), uIFilmPanel.getCursor());
+        sendFilmJoinRequest("");
+        TogetherClientNetwork.sendReplaySelection(id, -1);
+        TogetherClientNetwork.sendCursorPosition(id, -1, -1.0f, -1.0f, Collections.emptyList(), panel.getCursor());
         TogetherClientNetwork.sendFilmSelection("");
     }
 
     public static void sendCachedFilmSmallReenter() {
-        UIFilmPanel uIFilmPanel = FilmSnapshotClient.getOpenFilmPanel();
-        if (uIFilmPanel == null || !uIFilmPanel.isVisible() || uIFilmPanel.getData() == null) {
-            return;
-        }
-        Film film = (Film)uIFilmPanel.getData();
-        String string = film.getId();
-        if (string == null || string.isEmpty()) {
-            return;
-        }
+        UIFilmPanel panel = getOpenFilmPanel();
+        var session = TogetherClientConsent.session();
+        if (session == null || panel == null || !panel.isVisible() || panel.getData() == null) return;
+        Film film = (Film)panel.getData();
+        String id = film.getId();
+        if (id == null || id.isEmpty()) return;
+
         TogetherClientNetwork.playerCursors.clear();
-        TogetherClientNetwork.sendFilmSelection(string);
-        TogetherClientNetwork.sendReplaySelection(string, FilmSnapshotClient.getSelectedReplayIndex(uIFilmPanel, film));
-        FilmSnapshotClient.sendFilmJoinRequest(string);
-        FilmSnapshotClient.scheduleSmallReenterReplaySelection(uIFilmPanel, string, 150L);
-        FilmSnapshotClient.scheduleSmallReenterReplaySelection(uIFilmPanel, string, 450L);
-        FilmSnapshotClient.scheduleSmallReenterReplaySelection(uIFilmPanel, string, 900L);
+        TogetherClientNetwork.sendFilmSelection(id);
+        TogetherClientNetwork.sendReplaySelection(id, selectedReplay(panel, film));
+        sendFilmJoinRequest(id);
+        // The dashboard may rebuild its replay selection across several ticks.
+        for (int delay : new int[]{150, 450, 900}) {
+            CompletableFuture.delayedExecutor(delay, TimeUnit.MILLISECONDS, MinecraftClient.getInstance()).execute(() -> {
+                if (session.active() && panel.isVisible() && panel.getData() == film && id.equals(film.getId())) {
+                    TogetherClientNetwork.sendReplaySelection(id, selectedReplay(panel, film));
+                }
+            });
+        }
     }
 
     public static void markSmallReenterAppearJoinSuppressed() {
-        UIFilmPanel uIFilmPanel = FilmSnapshotClient.getOpenFilmPanel();
-        if (uIFilmPanel == null || uIFilmPanel.getData() == null) {
-            return;
-        }
-        Film film = (Film)uIFilmPanel.getData();
-        String string = film.getId();
-        if (string == null || string.isEmpty()) {
-            return;
-        }
-        smallReenterAppearSkipFilmId = string;
-        smallReenterAppearSkipUntil = System.currentTimeMillis() + 1500L;
+        UIFilmPanel panel = getOpenFilmPanel();
+        if (panel == null || panel.getData() == null) return;
+        reenterFilmId = panel.getData().getId();
+        reenterUntil = System.currentTimeMillis() + 1500L;
     }
 
-    public static boolean consumeSmallReenterAppearJoinSuppressed(String string) {
-        boolean bl;
-        long l = System.currentTimeMillis();
-        boolean bl2 = bl = string != null && string.equals(smallReenterAppearSkipFilmId) && l <= smallReenterAppearSkipUntil;
-        if (bl || l > smallReenterAppearSkipUntil) {
-            smallReenterAppearSkipFilmId = "";
-            smallReenterAppearSkipUntil = 0L;
-        }
-        return bl;
+    public static boolean consumeSmallReenterAppearJoinSuppressed(String filmId) {
+        if (filmId == null || filmId.isEmpty() || !filmId.equals(reenterFilmId)) return false;
+        reenterFilmId = "";
+        return System.currentTimeMillis() <= reenterUntil;
     }
 
-    public static boolean hasOtherEditor(String string) {
-        if (string == null || string.isEmpty()) {
-            return false;
-        }
-        UUID uUID = FilmSnapshotClient.localPlayerUuid();
-        for (Map.Entry<UUID, String> entry : TogetherClientNetwork.filmSelections.entrySet()) {
-            if (entry.getKey().equals(uUID) || !string.equals(entry.getValue())) continue;
-            return true;
-        }
-        return false;
-    }
-
-    private static void markCloseSaveBroadcastSuppressed(String string) {
-        closeSuppressFilmId = string == null ? "" : string;
-        closeSuppressUntil = System.currentTimeMillis() + 5000L;
-    }
-
-    public static boolean consumeCloseSaveBroadcastSuppressed(String string) {
-        boolean bl;
-        long l = System.currentTimeMillis();
-        boolean bl2 = bl = string != null && string.equals(closeSuppressFilmId) && l <= closeSuppressUntil;
-        if (bl || l > closeSuppressUntil) {
-            closeSuppressFilmId = "";
-            closeSuppressUntil = 0L;
-        }
-        return bl;
-    }
-
-    private static UUID localPlayerUuid() {
-        return MinecraftClient.getInstance().player == null ? new UUID(0L, 0L) : MinecraftClient.getInstance().player.getUuid();
-    }
-
-    private static void sendOpenFilmSnapshotTo(UUID uUID, String string) {
-        UIFilmPanel uIFilmPanel = FilmSnapshotClient.getOpenFilmPanel();
-        if (uUID == null || string == null || string.isEmpty() || uIFilmPanel == null || uIFilmPanel.getData() == null) {
-            return;
-        }
-        Film film = (Film)uIFilmPanel.getData();
-        if (!string.equals(film.getId()) || MinecraftClient.getInstance().player == null) {
-            return;
-        }
-        try {
-            FilmSnapshotClient.getClientPacketCrusher().send((PlayerEntity)MinecraftClient.getInstance().player, FilmChannels.SERVER_FILM_JOIN_SNAPSHOT, film.toData(), class_25402 -> {
-                class_25402.writeUuid(uUID);
-                class_25402.writeString(string);
-            });
-        }
-        catch (ReflectiveOperationException reflectiveOperationException) {
-            LOGGER.warn("reflectiveOperationException", reflectiveOperationException);
-        }
+    public static boolean consumeCloseSaveBroadcastSuppressed(String filmId) {
+        if (filmId == null || filmId.isEmpty() || !filmId.equals(closeSuppressFilmId)) return false;
+        closeSuppressFilmId = "";
+        return System.currentTimeMillis() <= closeSuppressUntil;
     }
 
     private static UIFilmPanel getOpenFilmPanel() {
-        UIDashboard uIDashboard;
-        UIDashboard uIDashboard2;
-        UIBaseMenu uIBaseMenu = UIScreen.getCurrentMenu();
-        UIDashboard uIDashboard3 = uIDashboard2 = uIBaseMenu instanceof UIDashboard ? (uIDashboard = (UIDashboard)uIBaseMenu) : BBSModClient.getDashboardIfCreated();
-        if (uIDashboard2 == null) {
-            return null;
-        }
-        return (UIFilmPanel)uIDashboard2.getPanel(UIFilmPanel.class);
+        UIDashboard dashboard = UIScreen.getCurrentMenu() instanceof UIDashboard open ? open : BBSModClient.getDashboardIfCreated();
+        return dashboard == null ? null : (UIFilmPanel)dashboard.getPanel(UIFilmPanel.class);
     }
 
-    private static int getSelectedReplayIndex(UIFilmPanel uIFilmPanel, Film film) {
-        if (uIFilmPanel.replayEditor == null) {
-            return -1;
-        }
-        Replay replay = uIFilmPanel.replayEditor.getReplay();
+    private static int selectedReplay(UIFilmPanel panel, Film film) {
+        Replay replay = panel.replayEditor == null ? null : panel.replayEditor.getReplay();
         return replay == null ? -1 : ReplayIndexes.identityReplayIndex(film.replays.getList(), replay);
-    }
-
-    private static void scheduleSmallReenterReplaySelection(UIFilmPanel uIFilmPanel, String string, long l) {
-        Thread thread = new Thread(() -> {
-            try {
-                Thread.sleep(l);
-            }
-            catch (InterruptedException interruptedException) {
-                Thread.currentThread().interrupt();
-                return;
-            }
-            MinecraftClient.getInstance().execute(() -> {
-                if (!TogetherClientNetwork.isConnected() || uIFilmPanel == null || !uIFilmPanel.isVisible() || uIFilmPanel.getData() == null) {
-                    return;
-                }
-                Film film = (Film)uIFilmPanel.getData();
-                if (string.equals(film.getId())) {
-                    TogetherClientNetwork.sendReplaySelection(string, FilmSnapshotClient.getSelectedReplayIndex(uIFilmPanel, film));
-                }
-            });
-        }, "BBSTogether small reenter replay selection");
-        thread.setDaemon(true);
-        thread.start();
-    }
-
-    private static ClientPacketCrusher getClientPacketCrusher() throws ReflectiveOperationException {
-        Field field = TogetherClientNetwork.class.getDeclaredField("crusher");
-        field.setAccessible(true);
-        return (ClientPacketCrusher)field.get(null);
-    }
-
-    static {
-        closeSuppressFilmId = "";
-        lastLeaveSnapshotFilmId = "";
-        smallReenterAppearSkipFilmId = "";
     }
 }

@@ -6,12 +6,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 
-/**
- * Streaming SHA-1 of a file, used as the asset identity on the wire.
- *
- * <p>Both sides hash the same bytes the same way, so the digest must not depend on the
- * buffering strategy: this always reads a fixed-size buffer over the whole file.</p>
- */
+/** Streaming digests for asset inventories and approved downloads. */
 public final class FileHashes
 {
     private static final int BUFFER_SIZE = 64 * 1024;
@@ -21,6 +16,16 @@ public final class FileHashes
     /** Lower-case hex SHA-1 of {@code file}, or {@code null} when it cannot be read. */
     public static String sha1(Path file)
     {
+        return digest(file, "SHA-1");
+    }
+
+    public static String sha256(Path file)
+    {
+        return digest(file, "SHA-256");
+    }
+
+    private static String digest(Path file, String algorithm)
+    {
         if (file == null)
         {
             return null;
@@ -28,7 +33,7 @@ public final class FileHashes
 
         try (InputStream in = Files.newInputStream(file))
         {
-            MessageDigest digest = MessageDigest.getInstance("SHA-1");
+            MessageDigest digest = MessageDigest.getInstance(algorithm);
             byte[] buffer = new byte[BUFFER_SIZE];
             int read;
 

@@ -23,7 +23,7 @@ public final class TogetherPayloads
 
     public static CustomPayload.Id<TogetherPayload> idFor(Identifier id)
     {
-        return new CustomPayload.Id<>(id);
+        return new CustomPayload.Id<>(TogetherWire.channel(id));
     }
 
     public static void ensureRegistered(Identifier id)

@@ -30,16 +30,28 @@ public final class TogetherClientNetworking
 
     public static void register(Identifier id, Receiver receiver)
     {
-        ClientPlayNetworking.registerGlobalReceiver(id, receiver::receive);
+        ClientPlayNetworking.registerGlobalReceiver(TogetherWire.channel(id), (client, handler, buf, responseSender) -> {
+            TogetherClientConsent.Session session = TogetherClientConsent.session();
+            if (TogetherWire.isHandshake(id) || session != null && session.handler == handler && TogetherWire.unwrap(buf, session.id)) {
+                receiver.receive(client, handler, buf, responseSender);
+            }
+        });
     }
 
     public static void send(Identifier id, PacketByteBuf buf)
     {
-        ClientPlayNetworking.send(id, buf);
+        boolean handshake = TogetherWire.isHandshake(id);
+        TogetherClientConsent.Session session = TogetherClientConsent.session();
+        if (!canSend(id) || !handshake && (session == null || session.handler != MinecraftClient.getInstance().getNetworkHandler())) {
+            return;
+        }
+        if (!PacketSizeGuard.allow(id, buf.readableBytes())) return;
+        PacketByteBuf out = handshake ? buf : TogetherWire.envelope(session.id, buf);
+        ClientPlayNetworking.send(TogetherWire.channel(id), out);
     }
 
     public static boolean canSend(Identifier id)
     {
-        return ClientPlayNetworking.canSend(id);
+        return ClientPlayNetworking.canSend(TogetherWire.channel(id));
     }
 }

@@ -38,8 +38,17 @@ public final class TogetherClientNetworking
 
         ClientPlayNetworking.registerGlobalReceiver(TogetherPayloads.idFor(id), (payload, context) -> {
             MinecraftClient client = context.client();
-
-            receiver.receive(client, client.getNetworkHandler(), payload.asPacketByteBuf(), context.responseSender());
+            ClientPlayNetworkHandler handler = client.getNetworkHandler();
+            PacketSender responseSender = context.responseSender();
+            PacketByteBuf buf = payload.asPacketByteBuf();
+            try {
+                TogetherClientConsent.Session session = TogetherClientConsent.session();
+                if (TogetherWire.isHandshake(id) || session != null && session.handler == handler && TogetherWire.unwrap(buf, session.id)) {
+                    receiver.receive(client, handler, buf, responseSender);
+                }
+            } finally {
+                buf.release();
+            }
         });
     }
 
@@ -47,11 +56,22 @@ public final class TogetherClientNetworking
     {
         TogetherPayloads.ensureRegistered(id);
 
-        ClientPlayNetworking.send(TogetherPayload.from(buf, TogetherPayloads.idFor(id)));
+        boolean handshake = TogetherWire.isHandshake(id);
+        TogetherClientConsent.Session session = TogetherClientConsent.session();
+        if (!canSend(id) || !handshake && (session == null || session.handler != MinecraftClient.getInstance().getNetworkHandler())) {
+            return;
+        }
+        if (!PacketSizeGuard.allow(id, buf.readableBytes())) return;
+        PacketByteBuf out = handshake ? buf : TogetherWire.envelope(session.id, buf);
+        try {
+            ClientPlayNetworking.send(TogetherPayload.from(out, TogetherPayloads.idFor(id)));
+        } finally {
+            if (out != buf) out.release();
+        }
     }
 
     public static boolean canSend(Identifier id)
     {
-        return ClientPlayNetworking.canSend(id);
+        return ClientPlayNetworking.canSend(TogetherWire.channel(id));
     }
 }

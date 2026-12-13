@@ -1,0 +1,17 @@
+// Run with ./gradlew -I scripts/audit/film_sync.gradle verifyFilmSync
+gradle.projectsEvaluated {
+    def root = rootProject
+    def runtime = root.sourceSets.client.runtimeClasspath + root.sourceSets.main.runtimeClasspath
+    def compileCheck = root.tasks.register('compileFilmSyncCheck', JavaCompile) {
+        dependsOn 'classes', 'clientClasses'
+        source root.file('scripts/audit/FilmSyncCheck.java')
+        classpath = runtime
+        destinationDirectory = root.layout.buildDirectory.dir('film-sync-check')
+    }
+    root.tasks.register('verifyFilmSync', JavaExec) {
+        dependsOn compileCheck
+        classpath = root.files(compileCheck.flatMap { it.destinationDirectory }) + runtime
+        mainClass = 'mchorse.bbs_together.network.FilmSyncCheck'
+        workingDir = root.layout.buildDirectory.get().asFile
+    }
+}

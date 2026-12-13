@@ -1,5 +1,7 @@
 package mchorse.bbs_together.sync;
 
+import mchorse.bbs_together.utils.AssetPaths;
+
 import java.io.IOException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
@@ -103,13 +105,7 @@ public class AssetAutoSyncWatcher {
             }
             Path child = dir.resolve((Path) ctx);
             String name = child.getFileName() == null ? "" : child.getFileName().toString();
-            /* Skip our own in-flight transfer temps; they never become assets. */
-            if (name.endsWith(".bbspart") || name.endsWith(".bbsup")) {
-                continue;
-            }
-            /* D1: a file we just wrote ourselves is not a local edit — going through with it would
-             * schedule a full manifest round trip for every downloaded asset. */
-            if (SelfWriteGuard.isSelfWrite(child)) {
+            if (AssetPaths.isTransferTemp(name) || SelfWriteGuard.isSelfWrite(child)) {
                 continue;
             }
             relevant = true;

@@ -31,8 +31,8 @@ implements ClientModInitializer {
                 TogetherClientNetwork.interpolateCursors(ClientCompat.frameDelta(client));
             }
         });
-        ClientPlayConnectionEvents.JOIN.register((handler, packetSender, client) -> TogetherClientNetwork.onJoin());
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> TogetherClientNetwork.reset());
+        ClientPlayConnectionEvents.JOIN.register((handler, packetSender, client) -> TogetherClientNetwork.onJoin(handler));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> TogetherClientNetwork.onDisconnect());
         /* Coop recording: in-world render of the pinned invite popup, popup hotkey
          * polling (serves the BBS-screen path too), and releasing a room screen that
          * was waiting for a vanilla screen to close. */

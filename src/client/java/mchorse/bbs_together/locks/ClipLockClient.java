@@ -131,9 +131,7 @@ public final class ClipLockClient
 
     private static boolean editLockActive()
     {
-        return TogetherClientNetwork.isConnected()
-            && TogetherSettings.shouldEditLockClips()
-            && TogetherClientNetwork.serverProtocolVersion() >= 6;
+        return TogetherClientNetwork.isConnected() && TogetherSettings.shouldEditLockClips();
     }
 
     /**

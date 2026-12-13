@@ -66,10 +66,14 @@ public final class CoopSessionManager {
     /** How long after a session ends client film writes stay refused (stale copies). */
     private static final long FILM_LOCK_GRACE_MS = 30_000L;
 
+    private record PendingPick(UUID request, int index) {}
+
     public static class Member {
         public final UUID uuid;
         public final String name;
         public int pick = -1;
+        private PendingPick delivered;
+        private UUID ready;
 
         Member(UUID uuid, String name) {
             this.uuid = uuid;
@@ -229,6 +233,7 @@ public final class CoopSessionManager {
      * ===================================================================================== */
 
     public static void handleInvite(MinecraftServer server, ServerPlayerEntity host, PacketByteBuf buf) {
+        UUID connection = TogetherWire.session(host);
         String filmId = buf.readString(256);
         int count = buf.readInt();
 
@@ -242,7 +247,9 @@ public final class CoopSessionManager {
             targets.add(buf.readUuid());
         }
 
-        server.execute(() -> invite(server, host, filmId, targets));
+        server.execute(() -> {
+            if (TogetherWire.active(host, connection)) invite(server, host, filmId, targets);
+        });
     }
 
     public static void handleRespond(MinecraftServer server, ServerPlayerEntity player, PacketByteBuf buf) {
@@ -251,7 +258,7 @@ public final class CoopSessionManager {
         TogetherServerNetwork.receiveCrusher(player, buf, (bytes, packetByteBuf) -> {
             long sessionId = packetByteBuf.readLong();
             boolean accept = packetByteBuf.readBoolean();
-            String sentBranch = packetByteBuf.isReadable() ? packetByteBuf.readString(256) : "";
+            String sentBranch = packetByteBuf.readString(256);
             MapType incomingFilm = TogetherServerNetwork.readFilmPayload(bytes);
 
             server.execute(() -> respond(server, player, sessionId, accept, incomingFilm, sentBranch));
@@ -259,10 +266,14 @@ public final class CoopSessionManager {
     }
 
     public static void handlePick(MinecraftServer server, ServerPlayerEntity player, PacketByteBuf buf) {
+        UUID connection = TogetherWire.session(player);
         long sessionId = buf.readLong();
         int index = buf.readInt();
+        UUID request = index < 0 ? null : buf.readUuid();
 
-        server.execute(() -> pick(server, player, sessionId, index));
+        server.execute(() -> {
+            if (TogetherWire.active(player, connection)) pick(server, player, sessionId, index, request);
+        });
     }
 
     public static void handleLeave(MinecraftServer server, ServerPlayerEntity player, PacketByteBuf buf) {
@@ -342,7 +353,7 @@ public final class CoopSessionManager {
 
             ServerPlayerEntity player = server.getPlayerManager().getPlayer(target);
 
-            if (player == null) {
+            if (player == null || TogetherWire.session(player) == null) {
                 sendChat(host, "bbs_together.coop.error.offline");
                 return;
             }
@@ -456,7 +467,21 @@ public final class CoopSessionManager {
         }
     }
 
-    private static void pick(MinecraftServer server, ServerPlayerEntity player, long sessionId, int index) {
+    static void filmReady(MinecraftServer server, ServerPlayerEntity player, long sessionId, UUID request) {
+        CoopSession session = sessions.get(sessionId);
+        if (session == null || session.phase != CoopSession.Phase.PICKING) return;
+
+        Member member = session.members.get(player.getUuid());
+        if (member == null || member.delivered == null || !request.equals(member.delivered.request())) return;
+
+        int index = member.delivered.index();
+        member.delivered = null;
+        member.ready = request;
+        // Another member may have claimed this replay during the download.
+        pick(server, player, sessionId, index, request);
+    }
+
+    private static void pick(MinecraftServer server, ServerPlayerEntity player, long sessionId, int index, UUID request) {
         CoopSession session = sessions.get(sessionId);
         UUID uuid = player.getUuid();
 
@@ -468,6 +493,7 @@ public final class CoopSessionManager {
 
         if (index == -1) {
             member.pick = -1;
+            member.delivered = null;
         } else {
             if (index < 0 || index >= session.replayCount) {
                 return;
@@ -477,6 +503,17 @@ public final class CoopSessionManager {
                 if (!other.uuid.equals(uuid) && other.pick == index) {
                     return; /* Someone else already claimed that replay. */
                 }
+            }
+
+            // The room locks its branch until the take ends. Reuse the verified copy when changing roles.
+            if (!request.equals(member.ready)) {
+                member.delivered = null;
+                FilmTransferServer.offer(server, player, FilmTransferOffer.Purpose.COOP, session.filmId, session.branch,
+                    "", request, FilmBranchStore.workingData(session.filmId, session.branch),
+                    () -> session.phase == CoopSession.Phase.PICKING && session.members.get(uuid) == member
+                        && session.branch.equals(FilmBranchStore.branchOf(session.filmId, uuid)),
+                    () -> member.delivered = new PendingPick(request, index));
+                return;
             }
 
             member.pick = index;
@@ -524,9 +561,10 @@ public final class CoopSessionManager {
             return;
         }
 
-        /* Every participant must have claimed a replay (host included). */
         for (Member member : session.members.values()) {
-            if (member.pick < 0) {
+            ServerPlayerEntity participant = server.getPlayerManager().getPlayer(member.uuid);
+            if (member.pick < 0 || member.ready == null || participant == null || TogetherWire.session(participant) == null
+                || !session.branch.equals(FilmBranchStore.branchOf(session.filmId, member.uuid))) {
                 return;
             }
         }
@@ -534,7 +572,7 @@ public final class CoopSessionManager {
         /* Re-validate against the live film: replays could have been touched since claiming. */
         Film film = FilmBranchStore.working(session.filmId, session.branch);
 
-        if (film == null || film.replays.getList().size() < session.replayCount) {
+        if (film == null || film.replays.getList().size() != session.replayCount) {
             end(server, session, END_HOST_DISBAND);
             return;
         }
@@ -551,15 +589,12 @@ public final class CoopSessionManager {
             ServerPlayerEntity p = server.getPlayerManager().getPlayer(member.uuid);
 
             if (p != null) {
-                /* A member may not hold the film yet (an invitee that never opened it has no
-                 * local copy at all), so ship the branch's film just before the begin packet. */
-                TogetherServerNetwork.sendBranchFilmTo(server, p, session.filmId, session.branch);
-
                 PacketByteBuf out = PacketByteBufs.create();
 
                 out.writeLong(session.id);
                 out.writeString(session.filmId, 256);
                 out.writeInt(member.pick);
+                out.writeUuid(member.ready);
 
                 TogetherServerNetworking.send(p, TogetherServerNetwork.CLIENT_COOP_BEGIN, out);
             }
@@ -674,11 +709,7 @@ public final class CoopSessionManager {
             FilmBranchStore.setWorking(session.filmId, session.branch, filmData);
             FilmBranchStore.save(session.filmId, session.branch);
 
-            /* Push the authoritative merged film to every session participant
-             * unconditionally: broadcastFilmSaved only reaches players who are editing
-             * the film or have its screen open, and a member who is back in the world
-             * would keep a stale local copy (only their own take) that a later save of
-             * theirs would push back over the merge. */
+            // Offer the merged film even to participants who already left the editor.
             Set<UUID> participants = new HashSet<>(session.received.keySet());
 
             participants.addAll(session.members.keySet());
@@ -687,7 +718,7 @@ public final class CoopSessionManager {
                 ServerPlayerEntity p = server.getPlayerManager().getPlayer(uuid);
 
                 if (p != null) {
-                    TogetherServerNetwork.broadcastFilmSavedToAll(server, p, session.filmId, session.branch, filmData);
+                    TogetherServerNetwork.offerSavedFilm(server, p, session.filmId, session.branch, filmData);
                 }
             }
 
@@ -743,7 +774,9 @@ public final class CoopSessionManager {
         session.pendingData.remove(uuid);
         session.members.remove(uuid);
 
-        if (session.isRecording()) {
+        if (session.phase == CoopSession.Phase.INVITING) {
+            if (session.invited.isEmpty()) end(server, session, END_ALL_DENIED);
+        } else if (session.isRecording()) {
             tryFinishRecording(server, session);
         } else if (session.members.isEmpty()) {
             end(server, session, END_HOST_LEFT);
@@ -873,9 +906,6 @@ public final class CoopSessionManager {
                 out.writeInt(member.pick);
             }
 
-            /* Read-only progress, appended so that a client that predates it just stops reading
-             * after the members: how long the take has been running, the branch it records into,
-             * the takes already handed in and the invites still pending. */
             out.writeLong(session.isRecording() ? Math.max(0L, System.currentTimeMillis() - session.recordingStartedAt) : 0L);
             out.writeString(session.branch == null ? "" : session.branch, 256);
 

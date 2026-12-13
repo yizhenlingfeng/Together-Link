@@ -1,8 +1,11 @@
 package mchorse.bbs_together;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
+import mchorse.bbs_mod.data.DataStorageUtils;
 import mchorse.bbs_mod.data.types.BaseType;
 import mchorse.bbs_mod.data.types.ListType;
 import mchorse.bbs_mod.film.Film;
@@ -12,26 +15,15 @@ import net.minecraft.network.PacketByteBuf;
 import net.minecraft.util.Identifier;
 
 /**
- * Wire contract for structural replay changes.
- *
- * <p>Adding, removing, duplicating or pasting a replay changes how many replays a film has,
- * which a per-replay delta cannot express. The whole replay list travels once on this channel
- * together with a mapping from the old indices to the new ones, so both sides rebuild the list
- * the same way and repoint whoever had a reply selected.</p>
- *
- * <p>This lives in the common source set because the server applies the list as well as the
- * client; see {@code TogetherServerNetwork} for the server side.</p>
+ * Encodes a replay list and its old-to-new index mapping as a single chunked payload.
+ * Selection-only reports use the mapping without the list.
  */
 public final class ReplayStructureRecovery
 {
     private static final Identifier SERVER_REPLAY_STRUCTURE = Identifier.of("bbs_together", "s_replay_structure_fix1615");
     private static final Identifier CLIENT_REPLAY_STRUCTURE = Identifier.of("bbs_together", "c_replay_structure_fix1615");
 
-    /** A film cannot carry more replays than this; a longer payload is treated as garbage. */
     private static final int MAX_STRUCTURE_REPLAYS = 4096;
-
-    /** Upper bound on the index mapping length, so a corrupt packet cannot allocate wildly. */
-    private static final int MAX_MAPPING_LENGTH = 100000;
 
     private ReplayStructureRecovery()
     {
@@ -48,9 +40,7 @@ public final class ReplayStructureRecovery
     }
 
     /**
-     * Maps each replay of {@code before} to its position in {@code after}. Identity is compared
-     * with {@code !=} on purpose: {@code Replay.equals} compares content, and a film full of
-     * duplicated replays would otherwise map every one of them onto the first equal replay.
+     * Compare by identity so duplicated replays with equal contents keep distinct indices.
      */
     public static int[] buildIdentityMapping(List<Replay> before, List<Replay> after)
     {
@@ -68,12 +58,10 @@ public final class ReplayStructureRecovery
     {
         for (int i = 0; i < replays.size(); i++)
         {
-            if (replays.get(i) != replay)
+            if (replays.get(i) == replay)
             {
-                continue;
+                return i;
             }
-
-            return i;
         }
 
         return -1;
@@ -89,12 +77,10 @@ public final class ReplayStructureRecovery
 
         for (int i = 0; i < mapping.length; i++)
         {
-            if (mapping[i] == i)
+            if (mapping[i] != i)
             {
-                continue;
+                return true;
             }
-
-            return true;
         }
 
         return false;
@@ -102,22 +88,17 @@ public final class ReplayStructureRecovery
 
     public static void writeMetadata(PacketByteBuf buf, Structure structure)
     {
-        ReplayStructureRecovery.writeMetadata(buf, structure.filmId(), structure.oldSize(), structure.newSize(), structure.oldToNew(), structure.selectedIndex());
-    }
+        buf.writeString(structure.filmId());
+        buf.writeInt(structure.oldSize());
+        buf.writeInt(structure.newSize());
+        buf.writeInt(structure.oldToNew().length);
 
-    public static void writeMetadata(PacketByteBuf buf, String filmId, int oldSize, int newSize, int[] oldToNew, int selectedIndex)
-    {
-        buf.writeString(filmId);
-        buf.writeInt(oldSize);
-        buf.writeInt(newSize);
-        buf.writeInt(oldToNew.length);
-
-        for (int index : oldToNew)
+        for (int index : structure.oldToNew())
         {
             buf.writeInt(index);
         }
 
-        buf.writeInt(selectedIndex);
+        buf.writeInt(structure.selectedIndex());
     }
 
     public static Structure readMetadata(PacketByteBuf buf)
@@ -127,9 +108,13 @@ public final class ReplayStructureRecovery
         int newSize = buf.readInt();
         int length = buf.readInt();
 
-        if (length < 0 || length > MAX_MAPPING_LENGTH)
+        /* Each old replay has one index, followed by the selection. Never interpret a
+         * partial chunk as the mapping or allocate an array from an unchecked count. */
+        if (filmId.isEmpty() || oldSize < 0 || oldSize > MAX_STRUCTURE_REPLAYS
+            || newSize < 0 || newSize > MAX_STRUCTURE_REPLAYS || length != oldSize
+            || buf.readableBytes() < (length + 1) * Integer.BYTES)
         {
-            throw new IllegalArgumentException("Invalid replay index mapping length: " + length);
+            throw new IllegalArgumentException("Invalid replay mapping: " + oldSize + " -> " + newSize + ", length=" + length);
         }
 
         int[] oldToNew = new int[length];
@@ -140,6 +125,60 @@ public final class ReplayStructureRecovery
         }
 
         return new Structure(filmId, oldSize, newSize, oldToNew, buf.readInt());
+    }
+
+    public static void writePayload(PacketByteBuf buf, String branch, Structure structure, List<String> previousIds, BaseType replays)
+    {
+        buf.writeString(branch);
+        writeMetadata(buf, structure);
+
+        for (String id : previousIds)
+        {
+            buf.writeString(id);
+        }
+
+        buf.writeBytes(DataStorageUtils.writeToBytes(replays));
+    }
+
+    public static Payload readPayload(PacketByteBuf buf)
+    {
+        String branch = buf.readString();
+        Structure structure = readMetadata(buf);
+
+        List<String> previousIds = new ArrayList<>(structure.oldSize());
+
+        for (int i = 0; i < structure.oldSize(); i++)
+        {
+            previousIds.add(buf.readString());
+        }
+
+        if (!buf.isReadable())
+        {
+            throw new IllegalArgumentException("Missing replay list");
+        }
+
+        byte[] replays = new byte[buf.readableBytes()];
+        buf.readBytes(replays);
+
+        return new Payload(branch, structure, previousIds, replays);
+    }
+
+    public static boolean matchesPreviousList(List<Replay> replays, List<String> previousIds)
+    {
+        if (replays.size() != previousIds.size())
+        {
+            return false;
+        }
+
+        for (int i = 0; i < replays.size(); i++)
+        {
+            if (!replays.get(i).getId().equals(previousIds.get(i)))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -204,7 +243,7 @@ public final class ReplayStructureRecovery
             return;
         }
 
-        List<Replay> current = new ArrayList<Replay>(film.replays.getList());
+        List<Replay> current = film.replays.getList();
         ListType list = data.asList();
         Replay[] rebuilt = new Replay[structure.newSize()];
         int[] mapping = structure.oldToNew();
@@ -213,12 +252,10 @@ public final class ReplayStructureRecovery
         {
             int target = mapping[i];
 
-            if (target < 0 || target >= rebuilt.length || rebuilt[target] != null)
+            if (target >= 0)
             {
-                continue;
+                rebuilt[target] = current.get(i);
             }
-
-            rebuilt[target] = current.get(i);
         }
 
         for (int i = 0; i < rebuilt.length; i++)
@@ -232,12 +269,7 @@ public final class ReplayStructureRecovery
             Replay replay = new Replay(String.valueOf(i));
 
             replay.fromData(item);
-
-            if (item.isMap() && StableIds.isStableId(item.asMap().getString(StableIds.KEY)))
-            {
-                replay.setId(item.asMap().getString(StableIds.KEY));
-            }
-
+            replay.setId(item.asMap().getString(StableIds.KEY));
             rebuilt[i] = replay;
         }
 
@@ -267,10 +299,82 @@ public final class ReplayStructureRecovery
             return false;
         }
 
-        return data.asList().size() == structure.newSize();
+        ListType replays = data.asList();
+
+        if (replays.size() != structure.newSize() || structure.oldSize() != structure.oldToNew().length)
+        {
+            return false;
+        }
+
+        boolean[] mapped = new boolean[replays.size()];
+
+        for (int index : structure.oldToNew())
+        {
+            if (index == -1)
+            {
+                continue;
+            }
+
+            if (index < 0 || index >= mapped.length || mapped[index])
+            {
+                return false;
+            }
+
+            mapped[index] = true;
+        }
+
+        Set<String> ids = new HashSet<>();
+        for (BaseType replay : replays)
+        {
+            if (!replay.isMap())
+            {
+                return false;
+            }
+
+            String id = replay.asMap().getString(StableIds.KEY);
+            if (!StableIds.isStableId(id) || !ids.add(id))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
-    /** The header both sides exchange, followed by the replay list itself as payload. */
+    public static boolean isUsablePayload(Payload payload, BaseType data)
+    {
+        Structure structure = payload.structure();
+        if (!isUsableStructure(structure, data) || payload.previousIds().size() != structure.oldSize())
+        {
+            return false;
+        }
+
+        ListType replays = data.asList();
+        Set<String> newIds = new HashSet<>();
+        for (BaseType replay : replays)
+        {
+            newIds.add(replay.asMap().getString(StableIds.KEY));
+        }
+
+        for (int i = 0; i < structure.oldSize(); i++)
+        {
+            String previousId = payload.previousIds().get(i);
+            int target = structure.oldToNew()[i];
+
+            if (target < 0 ? newIds.contains(previousId) : !previousId.equals(replays.get(target).asMap().getString(StableIds.KEY)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public record Payload(String branch, Structure structure, List<String> previousIds, byte[] replays)
+    {
+    }
+
+    /** The index mapping and the originating player’s selection. */
     public record Structure(String filmId, int oldSize, int newSize, int[] oldToNew, int selectedIndex)
     {
     }

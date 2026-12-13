@@ -6,6 +6,7 @@ import mchorse.bbs_mod.ui.framework.UIRenderingContext;
 import mchorse.bbs_mod.ui.utils.icons.Icons;
 import mchorse.bbs_together.FilmSnapshotClient;
 import mchorse.bbs_together.network.TogetherClientNetwork;
+import mchorse.bbs_together.ui.TransferConsentUi;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import org.spongepowered.asm.mixin.Mixin;
@@ -33,6 +34,7 @@ public class UIDashboardMixin {
             TogetherClientNetwork.sendFilmScreen("open");
             FilmSnapshotClient.sendCachedFilmSmallReenter();
         }
+        TransferConsentUi.firstOpen(((UIDashboard)(Object)this).context);
     }
 
     @Inject(method={"onClose"}, at={@At(value="HEAD")}, remap=false)
@@ -55,6 +57,7 @@ public class UIDashboardMixin {
 
     @Inject(method={"preRenderMenu"}, at={@At(value="TAIL")}, remap=false)
     private void onPreRenderMenu(UIRenderingContext context, CallbackInfo ci) {
+        TransferConsentUi.showNext(((UIDashboard)(Object)this).context);
         if (!TogetherClientNetwork.isConnected()) {
             return;
         }

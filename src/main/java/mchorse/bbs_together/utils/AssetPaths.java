@@ -5,18 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * Filename rules for the asset tree.
- *
- * <p>Multi-slice transfers write into {@code <name>.bbspart} (download) or {@code <name>.bbsup}
- * (upload) next to their target. Those files are implementation detail: if they ever leak into a
- * manifest or an inventory, both sides start hashing, advertising and transferring each other's
- * half-written temp files — which on a big asset pack costs hundreds of megabytes of pointless
- * I/O and bandwidth per join. Every walk over the assets folder must go through this class.</p>
- *
- * <p>The resolver is deliberately strict: asset ids are wire data, so absolute paths, Windows
- * drive/UNC paths, backslashes and dot segments must never be allowed to escape the assets
- * root. {@code Path.resolve} alone is not enough because it returns an absolute argument
- * unchanged.</p>
+ * Resolves network paths under the asset root and excludes staging files from sync.
  */
 public final class AssetPaths {
     private AssetPaths() {}
@@ -27,6 +16,7 @@ public final class AssetPaths {
             return false;
         }
         return relativePath.endsWith(".bbspart")
+            || relativePath.endsWith(".cdntmp")
             || relativePath.endsWith(".bbsup")
             || relativePath.endsWith(".bbspart.tmp");
     }

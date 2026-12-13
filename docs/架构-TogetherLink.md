@@ -15,7 +15,11 @@
 | `BBSTogetherMod` | 模组入口：读配置、注册 `ServerLifecycle` 存储器、注册服务端通道 |
 | `ServerLifecycle` | 四个持久化存储器（权限、锁、行为日志、删除 tombstone）的统一注册与收尾 |
 | `BBSTogether` | 公共常量与路径解析（`AssetPaths` 的调用方） |
-| `network/TogetherServerNetwork` | 服务端全部通道的注册与处理：资产同步、权限、锁、影片写入、提交图、协作、撤销、行为日志、模型删除 |
+| `network/TogetherServerNetwork` | 处理资产清单、权限、锁、影片写入、提交图、协作、撤销和行为日志 |
+| `network/TogetherWire` | 为通道添加 `consent/` 前缀，按连接校验会话标识 |
+| `network/FilmTransferServer` / `network/FilmTransferOffer` | 发送影片摘要，收到确认后复核权限并分片传输，取消失效的请求 |
+| `ReplayStructureRecovery` / `network/FilmSyncMetadata` | 分别处理回放列表与增量编辑路径，校验分支、回放标识和数据边界 |
+| `FilmSnapshotServer` | 跟踪编辑器成员，校验离开编辑器和录制前的快照 |
 | `network/FilmWriteGuard` / `network/FilmFileLock` | 影片写入策略与文件级串行化，所有保存/改名/删除都经过它们 |
 | `locks` | `AssetLockManager`（资产锁）、`ClipLockManager`（剪辑锁）、`KeyframeLockManager`（关键帧锁）、`DeleteTombstoneStore`（删除墓碑）、`LockCodec` / `AtomicJson` 读写 |
 | `bbsop` | `BbsOpPermission` 等级与域判定、`BbsOpManager` 玩家等级持久化、`BbsOpDomain` 功能域 |
@@ -31,7 +35,9 @@
 | 包 / 文件 | 职责 |
 |---|---|
 | `BBSTogetherClient` / `BBSTogetherModClient` | 客户端入口：注册接收器、初始化 HUD 与定时同步 |
-| `network/TogetherClientNetwork` | 客户端全部通道：发送请求、处理快照与广播、资产上传队列 |
+| `network/TogetherClientNetwork` | 发送请求、处理快照与广播、管理资产上传队列 |
+| `network/TogetherClientConsent` / `ui/TransferConsentUi` | 管理当前连接的启用状态和待确认的传输 |
+| `network/FilmTransferClient` / `network/AssetTransferClient` | 核对请求、来源、大小和摘要，通过校验后应用影片或替换资产 |
 | `network/CoopClient` | 协作房间状态机与邀请弹窗 |
 | `sync` | 左下角同步状态组件、形态类别共享、超大资产清单 |
 | `locks` | 客户端侧的锁缓存与判定（`AssetLockManager`、`KeyframeLockClient`、`ClipLockGuard`） |
@@ -54,33 +60,33 @@
 
 ## 协议通道
 
-所有通道都在 `bbs_together` 命名空间下，注册与编解码集中在 `network/TogetherServerNetwork`（服务端）与 `network/TogetherClientNetwork`（客户端）；影片快照类通道另有 `FilmChannels`、回放结构通道在 `ReplayStructureRecovery`。当前共 105 个唯一通道。
+2.1.3 使用协议 **9**。当前共声明 102 个不同的通道，下表省略统一前缀 `bbs_together:consent/`。例如完整的握手请求为 `bbs_together:consent/s_hello`。
 
-命名约定：
-
-- `s_*` 客户端→服务端，`c_*` 服务端→客户端。
-- `_fixNN` 后缀是**线上协议的一部分**，不是历史遗留注释：它标记该通道在某个修复版本改变了负载结构，旧版本客户端/服务端会因通道不同而互不解析，从而避免用旧格式读新数据。改名必须同步升级协议版本号并双侧同版本发布。
+- 玩家启用协作后，客户端发送协议版本和本次连接的 UUID。服务端校验版本后返回相同的 UUID 和资产大小上限。除握手和撤回消息外，两端都先校验会话标识，再读取业务数据。
+- `s_*` 通常由客户端发往服务端，`c_*` 通常由服务端发往客户端。`c_replay_structure_fix1615` 还用于客户端上报选中项映射。`_fixNN` 后缀属于通道名。
 
 | 域 | 通道 |
 |---|---|
-| 握手与快照 | `s_hello`、`c_hello`、`c_server_limits`、`c_permissions`、`c_bbsop_sync`、`s_sync_pref` |
+| 握手与同步偏好 | `s_hello`、`c_hello`、`s_consent_revoke`、`s_sync_pref` |
 | 权限管理 | `s_bbsop_set`、`s_bbsop_grant`、`c_permissions`、`c_bbsop_sync` |
-| 资产同步 | `s_asset_report`、`s_asset_report_delta`、`s_asset_request`、`s_asset_resync`、`s_asset_upload`、`c_asset_manifest`、`c_asset_file`、`c_asset_hint`、`c_assets_changed`、`c_asset_upload_ack`、`c_asset_rejected`、`c_asset_inventory_ack`、`c_server_limits` |
+| 资产同步 | `s_asset_report`、`s_asset_report_delta`、`s_asset_request`、`s_asset_resync`、`s_asset_upload`、`c_asset_manifest`、`c_asset_file`、`c_asset_hint`、`c_assets_changed`、`c_asset_upload_ack`、`c_asset_rejected`、`c_asset_inventory_ack` |
 | 资产锁 | `s_asset_lock`、`c_asset_locks` |
-| 影片列表与保存 | `s_film_inventory`、`s_film_save_sync`、`s_film_data_sync`、`s_film_renamed`、`s_film_deleted`、`s_film_list_changed`、`s_film_screen`、`s_film_selection`、`c_film_saved_sync`、`c_film_data_sync`、`c_film_renamed`、`c_film_deleted`、`c_film_list_changed`、`c_film_screens`、`c_film_selections`、`c_film_branch`、`c_film_branch_state`、`c_toggle_recording` |
-| 加入/离开快照（`FilmChannels`） | `s_film_join_request_fix28`、`c_film_join_source_request_fix28`、`s_film_join_snapshot_fix28`、`s_film_leave_snapshot_fix30`、`s_film_structure_snapshot_fix34`、`s_recording_baseline_snapshot_fix64` |
+| 影片列表与保存 | `s_film_inventory`、`s_film_save_sync`、`s_film_data_sync`、`s_film_renamed`、`s_film_deleted`、`s_film_list_changed`、`s_film_screen`、`s_film_selection`、`c_film_data_sync`、`c_film_renamed`、`c_film_deleted`、`c_film_list_changed`、`c_film_screens`、`c_film_selections`、`c_film_branch` |
+| 影片下载 | `s_film_download_request`、`c_film_download_offer`、`s_film_download_decision`、`c_film_download_chunk`、`c_film_download_cancel` |
+| 编辑器与快照（`FilmChannels`） | `s_film_join_request_fix28`、`s_film_leave_snapshot_fix30`、`s_recording_baseline_snapshot_fix64` |
 | 回放结构恢复 | `s_replay_structure_fix1615`、`c_replay_structure_fix1615` |
 | 回放选择与形态锁 | `s_replay_selection`、`s_replay_form_lock`、`c_replay_selections`、`c_replay_form_locks` |
 | 协作光标与配色 | `s_cursor_position`、`s_player_color`、`c_cursor_positions`、`c_player_colors` |
-| 合作录制 | `s_coop_invite`、`s_coop_respond`、`s_coop_pick`、`s_coop_start`、`s_coop_cancel`、`s_coop_leave`、`s_coop_mouse`、`c_coop_request`、`c_coop_request_closed`、`c_coop_room`、`c_coop_begin`、`c_coop_end`、`c_coop_mouse` |
-| 提交图与分支 | `s_commits_query`、`s_commit_index`、`s_commit_create`、`s_commit_diff`、`s_commit_head`、`s_commit_selection`、`s_commit_color`、`s_commit_rename`、`s_commit_revert`、`s_commit_squash`、`s_branch_create`、`s_branch_checkout`、`c_commits`、`c_commit_index`、`c_commit_added`、`c_commit_diff`、`c_commit_head`、`c_commit_selections`、`c_commit_color`、`c_commit_renamed`、`c_commit_rejected`、`c_player_commit_positions` |
+| 合作录制 | `s_coop_invite`、`s_coop_respond`、`s_coop_pick`、`s_coop_ready`、`s_coop_start`、`s_coop_cancel`、`s_coop_leave`、`s_coop_mouse`、`c_coop_request`、`c_coop_request_closed`、`c_coop_room`、`c_coop_begin`、`c_coop_end`、`c_coop_mouse` |
+| 提交图与分支 | `s_commits_query`、`s_commit_index`、`s_commit_create`、`s_commit_diff`、`s_commit_head`、`s_commit_selection`、`s_commit_color`、`s_commit_rename`、`s_commit_revert`、`s_commit_squash`、`s_branch_create`、`s_branch_checkout`、`c_commits`、`c_commit_index`、`c_commit_added`、`c_commit_selections`、`c_commit_color`、`c_commit_renamed`、`c_commit_rejected`、`c_player_commit_positions` |
 | 撤销 | `s_undo_sync`、`c_undo_rejected` |
-| 录制 | `s_recording_finished`、`s_master_done`、`s_keyframe_edit_focus` |
+| 录制与编辑焦点 | `c_toggle_recording`、`s_recording_finished`、`s_keyframe_edit_focus` |
 | 行为日志 | `s_behavior_report`、`s_behavior_query`、`c_behavior_list`、`s_remove_player_logs`、`s_set_operator` |
 | 模型删除 | `s_model_delete_request`、`s_model_delete_decision`、`c_model_deleted` |
-| 回放合并 | `c_merge_replays` |
 
-协议版本 7 的联机影片粘贴复用 BBS 的影片管理保存请求。服务端检查目标并保存完整副本，再通过原有回调返回创建结果。
+粘贴影片继续使用 BBS 的保存请求。服务端确认创建成功后，客户端通过影片下载通道请求副本。合作录制使用相同的下载流程，客户端完成校验和加载后发送 `s_coop_ready`，服务端再核对认领请求和回放占用情况。
+
+回放列表与分支、原回放标识和索引映射一起分片。接收端先重组数据，再读取映射和列表。位置关键帧等增量更新通过 `FilmSyncMetadata` 统一解析路径，撤销和锁检查使用相同的相对路径。
 
 ## Mixin 分布
 
@@ -172,7 +178,7 @@
 | `UIDataOverlayPanelMixin` | `UIDataOverlayPanel` | 数据面板协作状态 |
 | `UIDataPathListMixin` | `UIDataPathList` | 路径列表协作状态 |
 | `UIReplaysEditorMixin` | `UIReplaysEditor` | 回放编辑器轨道列表过滤与切换回放时的同步收尾 |
-| `FilmRepositoryMixin` | `FilmRepository` | 再次打开影片时直接给出最近收到的副本 |
+| `FilmRepositoryMixin` | `FilmRepository` | 优先使用当前分支缓存，缺少副本时发起下载确认 |
 | `UIUtilityOverlayPanelMixin` | `UIUtilityOverlayPanel` | 工具面板协作状态 |
 | `UIFilmPanelSaveSyncMixin` | `UIDataDashboardPanel` | 保存后同步 |
 | `UIFilmControllerRecordingSyncMixin` | `UIFilmController` | 录制状态同步 |

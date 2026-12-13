@@ -13,7 +13,6 @@ import mchorse.bbs_mod.film.replays.Replay;
 import mchorse.bbs_mod.settings.values.core.ValueForm;
 import mchorse.bbs_mod.ui.film.UIFilmPanel;
 import mchorse.bbs_mod.ui.film.replays.ReplayListEntry;
-import mchorse.bbs_mod.network.ClientPacketCrusher;
 import mchorse.bbs_mod.ui.film.replays.UIReplayList;
 import mchorse.bbs_mod.ui.forms.UIFormPalette;
 import mchorse.bbs_mod.ui.framework.UIContext;
@@ -24,7 +23,6 @@ import mchorse.bbs_together.RemoteSyncApplyDepth;
 import mchorse.bbs_together.ReplayIndexes;
 import mchorse.bbs_together.ReplayStructureRecovery;
 import mchorse.bbs_together.bbsop.BbsOpClientState;
-import mchorse.bbs_together.network.CompressedClientPacketCrusher;
 import mchorse.bbs_together.network.TogetherClientNetwork;
 import mchorse.bbs_together.ui.UIPlayerFaceRenderer;
 import net.fabricmc.api.EnvType;
@@ -47,9 +45,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Environment(EnvType.CLIENT)
 @Mixin(value={UIReplayList.class}, remap=false)
 public class UIReplayListMixin {
-    /* Use Together's compressed crusher so 1.21.11 payload channels go through TogetherPayload
-     * instead of BBS' unregistered ServerNetwork.BufPayload. */
-    private static final ClientPacketCrusher CLIENT_CRUSHER = new CompressedClientPacketCrusher();
     private String together_lockFilmId = null;
     private int together_lockIndex = -1;
     private List<Replay> together_replaysBeforeStructureChange;
@@ -368,8 +363,8 @@ public class UIReplayListMixin {
 
         int selected = ReplayIndexes.currentReplayIndex(self.panel, film);
 
-        CLIENT_CRUSHER.send(client.player, ReplayStructureRecovery.getServerReplayStructureChannel(), film.replays.toData(),
-            buf -> ReplayStructureRecovery.writeMetadata(buf, filmId, before.size(), after.size(), mapping, selected));
+        ReplayStructureRecovery.Structure structure = new ReplayStructureRecovery.Structure(filmId, before.size(), after.size(), mapping, selected);
+        TogetherClientNetwork.sendReplayStructure(structure, before, film.replays.toData());
         TogetherClientNetwork.sendReplaySelection(filmId, selected);
     }
 

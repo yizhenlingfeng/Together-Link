@@ -16,14 +16,11 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.FileTime;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -42,7 +39,6 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 import mchorse.bbs_mod.BBSMod;
@@ -122,11 +118,13 @@ public class TogetherServerNetwork {
     public static final Identifier CLIENT_ASSET_INVENTORY_ACK = Identifier.of("bbs_together", "c_asset_inventory_ack");
     public static final Identifier CLIENT_ASSET_REJECTED = Identifier.of("bbs_together", "c_asset_rejected");
     public static final Identifier CLIENT_FILM_SCREENS = Identifier.of("bbs_together", "c_film_screens");
-    public static final Identifier CLIENT_MERGE_REPLAYS = Identifier.of("bbs_together", "c_merge_replays");
-    public static final Identifier CLIENT_FILM_BRANCH_STATE = Identifier.of("bbs_together", "c_film_branch_state");
+    public static final Identifier SERVER_FILM_DOWNLOAD_REQUEST = Identifier.of("bbs_together", "s_film_download_request");
+    public static final Identifier SERVER_FILM_DOWNLOAD_DECISION = Identifier.of("bbs_together", "s_film_download_decision");
+    public static final Identifier CLIENT_FILM_DOWNLOAD_OFFER = Identifier.of("bbs_together", "c_film_download_offer");
+    public static final Identifier CLIENT_FILM_DOWNLOAD_CHUNK = Identifier.of("bbs_together", "c_film_download_chunk");
+    public static final Identifier CLIENT_FILM_DOWNLOAD_CANCEL = Identifier.of("bbs_together", "c_film_download_cancel");
     /** Tiny packet that only names the branch, used when the full branch data was already sent. */
     public static final Identifier CLIENT_FILM_BRANCH = Identifier.of("bbs_together", "c_film_branch");
-    public static final Identifier CLIENT_FILM_SAVED_SYNC = Identifier.of("bbs_together", "c_film_saved_sync");
     public static final Identifier SERVER_UNDO_SYNC = Identifier.of("bbs_together", "s_undo_sync");
     public static final Identifier CLIENT_UNDO_REJECTED = Identifier.of("bbs_together", "c_undo_rejected");
     public static final Identifier CLIENT_FILM_DATA_SYNC = Identifier.of("bbs_together", "c_film_data_sync");
@@ -146,20 +144,14 @@ public class TogetherServerNetwork {
     public static final Identifier SERVER_ASSET_REQUEST = Identifier.of("bbs_together", "s_asset_request");
     public static final Identifier SERVER_ASSET_UPLOAD = Identifier.of("bbs_together", "s_asset_upload");
     public static final Identifier SERVER_HELLO = Identifier.of("bbs_together", "s_hello");
+    public static final Identifier SERVER_CONSENT_REVOKE = Identifier.of("bbs_together", "s_consent_revoke");
     public static final Identifier CLIENT_HELLO = Identifier.of("bbs_together", "c_hello");
-    public static final Identifier CLIENT_SERVER_LIMITS = Identifier.of("bbs_together", "c_server_limits");
     public static final String FILM_CREATE_KEY = "together_create";
-    public static final int PROTOCOL_FILM_CREATE = 7;
-    public static final int PROTOCOL_VERSION = PROTOCOL_FILM_CREATE;
-    /** Oldest client protocol this server talks to. Below this the client predates basic
-     *  sync and the connection would only produce confusing partial behaviour; a warning is
-     *  logged at hello rather than a kick. */
-    public static final int MIN_SUPPORTED_PROTOCOL = 3;
+    public static final int PROTOCOL_VERSION = 9;
 
     public static final Identifier SERVER_ASSET_RESYNC = Identifier.of("bbs_together", "s_asset_resync");
     public static final Identifier SERVER_FILM_SCREEN = Identifier.of("bbs_together", "s_film_screen");
     public static final Identifier SERVER_RECORDING_FINISHED = Identifier.of("bbs_together", "s_recording_finished");
-    public static final Identifier SERVER_MASTER_DONE = Identifier.of("bbs_together", "s_master_done");
     public static final Identifier SERVER_FILM_DATA_SYNC = Identifier.of("bbs_together", "s_film_data_sync");
     public static final Identifier SERVER_FILM_SAVE_SYNC = Identifier.of("bbs_together", "s_film_save_sync");
     public static final Identifier SERVER_BEHAVIOR_REPORT = Identifier.of("bbs_together", "s_behavior_report");
@@ -179,6 +171,7 @@ public class TogetherServerNetwork {
     public static final Identifier SERVER_COOP_INVITE = Identifier.of("bbs_together", "s_coop_invite");
     public static final Identifier SERVER_COOP_RESPOND = Identifier.of("bbs_together", "s_coop_respond");
     public static final Identifier SERVER_COOP_PICK = Identifier.of("bbs_together", "s_coop_pick");
+    public static final Identifier SERVER_COOP_READY = Identifier.of("bbs_together", "s_coop_ready");
     public static final Identifier SERVER_COOP_LEAVE = Identifier.of("bbs_together", "s_coop_leave");
     public static final Identifier SERVER_COOP_START = Identifier.of("bbs_together", "s_coop_start");
     public static final Identifier SERVER_COOP_CANCEL = Identifier.of("bbs_together", "s_coop_cancel");
@@ -204,13 +197,11 @@ public class TogetherServerNetwork {
     public static final Identifier CLIENT_COMMITS = Identifier.of("bbs_together", "c_commits");
     public static final Identifier CLIENT_COMMIT_INDEX = Identifier.of("bbs_together", "c_commit_index");
     public static final Identifier CLIENT_COMMIT_ADDED = Identifier.of("bbs_together", "c_commit_added");
-    public static final Identifier CLIENT_COMMIT_DIFF = Identifier.of("bbs_together", "c_commit_diff");
     public static final Identifier CLIENT_COMMIT_RENAMED = Identifier.of("bbs_together", "c_commit_renamed");
     public static final Identifier CLIENT_COMMIT_COLOR = Identifier.of("bbs_together", "c_commit_color");
     public static final Identifier CLIENT_COMMIT_SELECTIONS = Identifier.of("bbs_together", "c_commit_selections");
     public static final Identifier CLIENT_PLAYER_COMMIT_POSITIONS = Identifier.of("bbs_together", "c_player_commit_positions");
     public static final Identifier CLIENT_COMMIT_REJECTED = Identifier.of("bbs_together", "c_commit_rejected");
-    public static final Identifier CLIENT_COMMIT_HEAD = Identifier.of("bbs_together", "c_commit_head");
     private static final ConcurrentHashMap<UUID, CompressedServerPacketCrusher> playerCrushers = new ConcurrentHashMap();
     private static final LinkedHashMap<UUID, Integer> playerReplaySelections = new LinkedHashMap();
     private static final ConcurrentHashMap<UUID, String> playerEditingFilm = new ConcurrentHashMap();
@@ -234,18 +225,19 @@ public class TogetherServerNetwork {
     private static final ConcurrentHashMap<UUID, CursorData> playerCursors = new ConcurrentHashMap();
     private static final ConcurrentHashMap<UUID, CommitSelection> playerCommitSelections = new ConcurrentHashMap();
     private static final ConcurrentHashMap<UUID, FormLockData> playerFormLocks = new ConcurrentHashMap();
-    private static final ConcurrentHashMap<UUID, Object> pendingStopPlayers = new ConcurrentHashMap();
-    private static final ConcurrentHashMap<Integer, MapType> pendingReplayData = new ConcurrentHashMap();
-    private static volatile String pendingFilmId = null;
-    private static volatile UUID masterPlayerUUID = null;
-    private static final ConcurrentHashMap<UUID, LinkedBlockingQueue<AssetSendTask>> assetSendQueues = new ConcurrentHashMap();
+    private static final Map<ServerPlayerEntity, AssetSendQueue> assetSendQueues = new ConcurrentHashMap<>();
+    private static final Map<UUID, Set<Path>> assetUploadTemps = new HashMap<>();
+    private static final Map<ServerPlayerEntity, AssetManifest> assetManifests = new ConcurrentHashMap<>();
+    private static final Map<Path, AssetHash> assetDownloadHashes = Collections.synchronizedMap(
+        new LinkedHashMap<Path, AssetHash>(1024, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<Path, AssetHash> eldest) {
+                return size() > ASSET_HASH_CACHE_MAX;
+            }
+        });
     private static final ConcurrentHashMap<UUID, Boolean> recordingPlayers = new ConcurrentHashMap();
-    private static final ConcurrentHashMap<UUID, AtomicBoolean> assetDrainActive = new ConcurrentHashMap();
     private static final ConcurrentHashMap<UUID, Boolean> playerReceivePush = new ConcurrentHashMap();
     private static final ConcurrentHashMap<UUID, Map<String, String>> playerOwnedAssets = new ConcurrentHashMap();
-    /** Protocol version each player announced in its hello, used to gate new receipts. */
-    private static final ConcurrentHashMap<UUID, Integer> playerProtocols = new ConcurrentHashMap();
-    private static final ConcurrentHashMap<String, Object> filmMergeLocks = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, AtomicBoolean> filmSaveDirty = new ConcurrentHashMap();
     private static final ConcurrentHashMap<String, ScheduledFuture<?>> filmSaveTasks = new ConcurrentHashMap();
     private static final ConcurrentHashMap<String, Long> filmSaveFirstDirty = new ConcurrentHashMap();
@@ -310,9 +302,7 @@ public class TogetherServerNetwork {
         },
         new ThreadPoolExecutor.DiscardPolicy()
     );
-    /** Film parse/merge/save work runs here so the server thread only swaps references and
-     *  broadcasts. Single-threaded: two saves of the same film+branch must not interleave
-     *  (filmMergeLocks is the per-key refinement, this pool keeps disk writes ordered). */
+    /** Keep film parsing and full saves ordered without blocking the server thread on disk I/O. */
     private static final ThreadPoolExecutor FILM_IO_EXECUTOR = new ThreadPoolExecutor(
         1, 1, 0L, TimeUnit.MILLISECONDS,
         new LinkedBlockingQueue<>(256),
@@ -325,7 +315,8 @@ public class TogetherServerNetwork {
     );
     private static final AtomicBoolean assetChangePingPending = new AtomicBoolean(false);
     private static final ConcurrentHashMap<UUID, Long> uploadRejectNoticeAt = new ConcurrentHashMap();
-    private static final ConcurrentHashMap<UUID, Long> manifestQueryAt = new ConcurrentHashMap();
+    private static final Map<UUID, Long> manifestQueryAt = new HashMap<>();
+    private static final Map<UUID, Long> deferredManifestVersions = new HashMap<>();
     private static final ConcurrentHashMap<UUID, Long> behaviorReportAt = new ConcurrentHashMap();
     private static final int ASSET_QUEUE_MAX = 4096;
     private static final Map<UUID, Map<String, PendingUpload>> pendingUploadAggregates = new ConcurrentHashMap<UUID, Map<String, PendingUpload>>();
@@ -373,7 +364,6 @@ public class TogetherServerNetwork {
         MapType data = FilmBranchStore.workingData(filmId, branch);
 
         TogetherServerNetwork.sendFilmBranchStateTo(server, player, filmId, branch, data);
-        TogetherServerNetwork.markBranchStateDelivered(player, filmId, branch);
         TogetherServerNetwork.sendFilmBranchMeta(server, player, filmId, branch);
     }
 
@@ -424,10 +414,27 @@ public class TogetherServerNetwork {
     }
 
     private static void sendFilmBranchStateTo(MinecraftServer server, ServerPlayerEntity player, String filmId, String branch, MapType data) {
-        TogetherServerNetwork.crusherFor(player).sendGuarded((PlayerEntity)player, CLIENT_FILM_BRANCH_STATE, (BaseType)data, outBuf -> {
-            outBuf.writeString(filmId);
-            outBuf.writeString(branch == null ? "" : branch);
-        });
+        String previous = playerBranch(filmId, player);
+        FilmTransferServer.offer(server, player, FilmTransferOffer.Purpose.BRANCH, filmId, branch, "", null, data,
+            () -> previous.equals(playerBranch(filmId, player)), () -> markBranchStateDelivered(player, filmId, branch));
+    }
+
+    static void offerFilmOpen(MinecraftServer server, ServerPlayerEntity player, String filmId, UUID request, boolean copy) {
+        if (!mchorse.bbs_mod.utils.PermissionUtils.arePanelsAllowed(server, player) || filmId.isEmpty()) {
+            FilmTransferServer.cancel(player, request, true);
+            return;
+        }
+        String branch = playerBranch(filmId, player);
+        Film film;
+        FilmLoadContext.set(player);
+        try {
+            film = BBSMod.getFilms().load(filmId);
+        } finally {
+            FilmLoadContext.clear();
+        }
+        FilmTransferServer.offer(server, player, copy ? FilmTransferOffer.Purpose.COPY : FilmTransferOffer.Purpose.OPEN,
+            filmId, branch, "", request, film == null ? null : film.toData().asMap(),
+            () -> branch.equals(playerBranch(filmId, player)), () -> markBranchStateDelivered(player, filmId, branch));
     }
 
     /** Deliver one branch's complete film to a player, whichever branch that player is on. */
@@ -446,7 +453,6 @@ public class TogetherServerNetwork {
             return;
         }
         TogetherServerNetwork.sendFilmBranchStateTo(server, player, filmId, branch, data);
-        TogetherServerNetwork.markBranchStateDelivered(player, filmId, branch);
     }
 
     private static String sha1OfPathCached(Path path, File file) throws IOException {
@@ -515,6 +521,7 @@ public class TogetherServerNetwork {
     public static void setup() {
         TogetherServerNetwork.registerReplayStructureChannels();
         TogetherServerNetworking.preRegister();
+        FilmTransferServer.register();
         TogetherServerNetworking.register((Identifier)SERVER_PLAYER_COLOR, (server, player, handler, buf, resp) -> TogetherServerNetwork.handlePlayerColor(server, player, buf));
         TogetherServerNetworking.register((Identifier)SERVER_CURSOR_POSITION, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleCursorPosition(server, player, buf));
         TogetherServerNetworking.register((Identifier)SERVER_KEYFRAME_EDIT_FOCUS, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleKeyframeEditFocus(server, player, buf));
@@ -523,25 +530,27 @@ public class TogetherServerNetwork {
         TogetherServerNetworking.register((Identifier)SERVER_REPLAY_FORM_LOCK, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleReplayFormLock(server, player, buf));
         TogetherServerNetworking.register((Identifier)SERVER_ASSET_REQUEST, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleAssetRequest(server, player, buf));
         TogetherServerNetworking.register((Identifier)SERVER_ASSET_UPLOAD, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleAssetUpload(server, player, buf));
-        TogetherServerNetworking.register((Identifier)SERVER_HELLO, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleHello(server, player, buf));
-        TogetherServerNetworking.register((Identifier)SERVER_ASSET_RESYNC, (server, player, handler, buf, resp) -> {
-            long now = System.currentTimeMillis();
-            Long previous = manifestQueryAt.put(player.getUuid(), now);
-
-            if (previous != null && now - previous < 1000L) {
-                return;
-            }
-
-            long clientVersion = buf.readableBytes() >= 8 ? buf.readLong() : 0L;
-            TogetherServerNetwork.sendAssetManifest(server, player, clientVersion);
+        TogetherServerNetworking.register(SERVER_HELLO, (server, player, handler, buf, resp) -> handleHello(server, player, buf));
+        TogetherServerNetworking.register(SERVER_CONSENT_REVOKE, (server, player, handler, buf, resp) -> {
+            if (!buf.isReadable(16)) return;
+            UUID session = buf.readUuid();
+            server.execute(() -> {
+                if (TogetherWire.active(player, session)) clearPlayerState(player, server);
+            });
+        });
+        TogetherServerNetworking.register(SERVER_ASSET_RESYNC, (server, player, handler, buf, resp) -> {
+            UUID session = TogetherWire.session(player);
+            long version = buf.isReadable(Long.BYTES) ? buf.readLong() : 0L;
+            server.execute(() -> {
+                if (TogetherWire.active(player, session)) deferredManifestVersions.put(player.getUuid(), version);
+            });
         });
         TogetherServerNetworking.register((Identifier)SERVER_SYNC_PREF, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleSyncPref(server, player, buf));
-        TogetherServerNetworking.register((Identifier)SERVER_ASSET_REPORT, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleAssetReport(server, player, buf));
-        TogetherServerNetworking.register((Identifier)SERVER_ASSET_REPORT_DELTA, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleAssetReportDelta(server, player, buf));
+        TogetherServerNetworking.register((Identifier)SERVER_ASSET_REPORT, (server, player, handler, buf, resp) -> handleAssetReport(server, player, buf, false));
+        TogetherServerNetworking.register((Identifier)SERVER_ASSET_REPORT_DELTA, (server, player, handler, buf, resp) -> handleAssetReport(server, player, buf, true));
         TogetherServerNetworking.register((Identifier)SERVER_FILM_INVENTORY, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleFilmInventory(server, player, buf));
         TogetherServerNetworking.register((Identifier)SERVER_FILM_SCREEN, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleFilmScreen(server, player, buf));
         TogetherServerNetworking.register((Identifier)SERVER_RECORDING_FINISHED, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleRecordingFinished(server, player, buf));
-        TogetherServerNetworking.register((Identifier)SERVER_MASTER_DONE, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleMasterRecordingDone(server, player, buf));
         TogetherServerNetworking.register((Identifier)SERVER_FILM_DATA_SYNC, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleFilmDataSync(server, player, buf));
         TogetherServerNetworking.register((Identifier)SERVER_UNDO_SYNC, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleUndoSync(server, player, buf));
         TogetherServerNetworking.register((Identifier)SERVER_FILM_SAVE_SYNC, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleFilmSaveSync(server, player, buf));
@@ -578,16 +587,40 @@ public class TogetherServerNetwork {
         TogetherServerNetworking.register((Identifier)SERVER_BRANCH_CHECKOUT, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleBranchCheckout(server, player, buf));
         FilmSnapshotServer.registerReceivers();
         ServerTickEvents.END_SERVER_TICK.register(server -> {
+            flushManifestQueries(server);
+            FilmTransferServer.tick(server);
             TogetherServerNetwork.sweepUploadAggregates(server);
             CoopSessionManager.sweep(server);
         });
     }
 
-    /*
-     * WARNING - Removed try catching itself - possible behaviour change.
-     */
+    /** Coalesce bursts without losing the most recent request during the one-second cooldown. */
+    private static void flushManifestQueries(MinecraftServer server) {
+        if (deferredManifestVersions.isEmpty()) return;
+        long now = System.currentTimeMillis();
+        deferredManifestVersions.entrySet().removeIf(entry -> {
+            UUID id = entry.getKey();
+            if (now - manifestQueryAt.getOrDefault(id, 0L) < 1000L) return false;
+            ServerPlayerEntity player = server.getPlayerManager().getPlayer(id);
+            if (player != null) {
+                manifestQueryAt.put(id, now);
+                sendAssetManifest(server, player, entry.getValue());
+            }
+            return true;
+        });
+    }
+
     public static void reset() {
+        List<Path> uploadTemps = new ArrayList<>();
+        synchronized (TogetherWire.class) {
+            TogetherWire.reset();
+            assetUploadTemps.values().forEach(uploadTemps::addAll);
+            assetUploadTemps.clear();
+        }
+        uploadTemps.forEach(TogetherServerNetwork::deleteAssetUploadTemp);
+        FilmTransferServer.reset();
         ASSET_IO_EXECUTOR.getQueue().clear();
+        FILM_IO_EXECUTOR.getQueue().clear();
         ASSET_WRITE_EXECUTOR.getQueue().clear();
         playerCrushers.clear();
         ServerCrusherPool.reset();
@@ -604,18 +637,14 @@ public class TogetherServerNetwork {
         lastSavedFilmSnapshots.clear();
         FilmCommitStore.unload();
         FilmBranchStore.unload();
-        LinkedHashMap<UUID, Integer> linkedHashMap = playerReplaySelections;
-        LinkedHashMap<UUID, Integer> linkedHashMap2 = linkedHashMap;
-        synchronized (linkedHashMap2) {
+        synchronized (playerReplaySelections) {
             playerReplaySelections.clear();
         }
         recordingPlayers.clear();
-        pendingStopPlayers.clear();
-        pendingReplayData.clear();
-        pendingFilmId = null;
-        masterPlayerUUID = null;
         playerReceivePush.clear();
         playerOwnedAssets.clear();
+        manifestQueryAt.clear();
+        deferredManifestVersions.clear();
         for (ScheduledFuture<?> task : filmSaveTasks.values()) {
             task.cancel(false);
         }
@@ -623,11 +652,10 @@ public class TogetherServerNetwork {
         filmSaveFirstDirty.clear();
         filmSaveDirty.clear();
         assetChangePingPending.set(false);
-        for (LinkedBlockingQueue linkedBlockingQueue : assetSendQueues.values()) {
-            linkedBlockingQueue.clear();
-        }
+        assetSendQueues.values().forEach(queue -> queue.pending.clear());
         assetSendQueues.clear();
-        assetDrainActive.clear();
+        assetManifests.clear();
+        assetDownloadHashes.clear();
         pendingAssetHints.clear();
         assetHintPending.set(false);
         AssetEgressBudget.reset();
@@ -658,11 +686,12 @@ public class TogetherServerNetwork {
         if (server != null) {
             for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
                 int n;
-                LinkedBlockingQueue<AssetSendTask> q = assetSendQueues.get(p.getUuid());
+                AssetSendQueue queue = assetSendQueues.get(p);
+                LinkedBlockingQueue<AssetSendTask> q = queue == null ? null : queue.pending;
                 if (q == null || (n = q.size()) <= 0) continue;
                 anyQueue = true;
                 queued += n;
-                Text state = Text.translatable(assetDrainActive.containsKey(p.getUuid()) ? "bbs_together.diag.player.sending" : "bbs_together.diag.player.idle");
+                Text state = Text.translatable(queue != null && queue.draining.get() ? "bbs_together.diag.player.sending" : "bbs_together.diag.player.idle");
                 lines.add(Text.translatable("bbs_together.diag.player", Text.literal(PlayerCompat.name(p.getGameProfile())), diagValue(n), state).formatted(Formatting.GRAY));
             }
         }
@@ -694,18 +723,22 @@ public class TogetherServerNetwork {
         return Text.literal(String.valueOf(value)).formatted(Formatting.WHITE);
     }
 
-    /*
-     * WARNING - Removed try catching itself - possible behaviour change.
-     */
     public static void clearPlayerState(ServerPlayerEntity player, MinecraftServer server) {
+        Set<Path> uploadTemps;
+        synchronized (TogetherWire.class) {
+            UUID session = TogetherWire.session(player);
+            TogetherWire.clear(player);
+            uploadTemps = session == null ? null : assetUploadTemps.remove(session);
+        }
+        if (uploadTemps != null) uploadTemps.forEach(TogetherServerNetwork::deleteAssetUploadTemp);
+        FilmTransferServer.clear(player);
+        FilmSnapshotServer.leave(player.getUuid());
         try {
-            LinkedHashMap<UUID, Integer> linkedHashMap;
             TogetherServerNetwork.flushUploadAggregates(player, true);
             UUID uuid = player.getUuid();
             CoopSessionManager.onDisconnect(uuid, server);
             ClipLockGuard.forgetPlayer(server, uuid);
-            LinkedHashMap<UUID, Integer> linkedHashMap2 = linkedHashMap = playerReplaySelections;
-            synchronized (linkedHashMap2) {
+            synchronized (playerReplaySelections) {
                 playerReplaySelections.remove(uuid);
             }
             FormLockData formLock = playerFormLocks.remove(uuid);
@@ -718,18 +751,16 @@ public class TogetherServerNetwork {
             ServerCrusherPool.remove(uuid);
             uploadRejectNoticeAt.remove(uuid);
             manifestQueryAt.remove(uuid);
+            deferredManifestVersions.remove(uuid);
             behaviorReportAt.remove(uuid);
             String goneScreenFilm = playerInFilmScreen.remove(uuid);
             playerReceivePush.remove(uuid);
             playerOwnedAssets.remove(uuid);
-            playerProtocols.remove(uuid);
             lastBranchStateSent.remove(uuid);
             lastBranchStateAt.remove(uuid);
-            LinkedBlockingQueue<AssetSendTask> pendingAssets = assetSendQueues.remove(uuid);
-            if (pendingAssets != null) {
-                pendingAssets.clear();
-            }
-            assetDrainActive.remove(uuid);
+            assetManifests.remove(player);
+            AssetSendQueue queue = assetSendQueues.remove(player);
+            if (queue != null) queue.pending.clear();
             if (!server.isStopping() && !server.isStopped()) {
                 if (goneCursor != null) {
                     TogetherServerNetwork.broadcastCursorRemoval(server, goneCursor.filmId, uuid);
@@ -954,34 +985,28 @@ public class TogetherServerNetwork {
         });
     }
 
-    /*
-     * WARNING - Removed try catching itself - possible behaviour change.
-     */
     public static void broadcastReplaySelections(MinecraftServer server, String filmId) {
         for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
             PacketByteBuf buf = PacketByteBufs.create();
             buf.writeBoolean(false);
             buf.writeString(filmId);
-            AbstractMap abstractMap = playerReplaySelections;
-            ArrayList<Map.Entry<UUID, Integer>> replayEntries = new ArrayList<Map.Entry<UUID, Integer>>();
-            AbstractMap abstractMap2 = abstractMap;
-            synchronized (abstractMap2) {
+            List<Map.Entry<UUID, Integer>> replayEntries = new ArrayList<>();
+            synchronized (playerReplaySelections) {
                 for (Map.Entry<UUID, Integer> entry : playerReplaySelections.entrySet()) {
                     if (!filmId.isEmpty() && !TogetherServerNetwork.sameBranch(filmId, p.getUuid(), entry.getKey())) continue;
                     replayEntries.add(entry);
                 }
             }
             buf.writeInt(replayEntries.size());
-            for (Map.Entry entry : replayEntries) {
-                buf.writeUuid((UUID)entry.getKey());
-                buf.writeInt(((Integer)entry.getValue()).intValue());
+            for (Map.Entry<UUID, Integer> entry : replayEntries) {
+                buf.writeUuid(entry.getKey());
+                buf.writeInt(entry.getValue());
             }
-            abstractMap2 = abstractMap = playerColors;
-            synchronized (abstractMap2) {
+            synchronized (playerColors) {
                 buf.writeInt(playerColors.size());
                 for (Map.Entry<UUID, Integer> entry : playerColors.entrySet()) {
                     buf.writeUuid(entry.getKey());
-                    buf.writeInt(entry.getValue().intValue());
+                    buf.writeInt(entry.getValue());
                 }
             }
             TogetherServerNetwork.sendChunked((ServerPlayerEntity)p, CLIENT_REPLAY_SELECTIONS, buf);
@@ -1032,58 +1057,77 @@ public class TogetherServerNetwork {
     }
 
     public static void sendAssetManifest(MinecraftServer server, ServerPlayerEntity player, long clientVersion) {
+        UUID session = TogetherWire.session(player);
         File assetsFolder = BBSMod.getAssetsFolder();
-        if (assetsFolder == null) {
-            return;
-        }
-        if (!assetsFolder.exists()) {
-            assetsFolder.mkdirs();
-        }
-        File assetsRoot = assetsFolder;
-        final Path assetsPath = assetsFolder.toPath();
+        if (session == null || assetsFolder == null || FilmTransferServer.isLocal(server, player)) return;
+        Path root = assetsFolder.toPath();
         ASSET_IO_EXECUTOR.execute(() -> {
+            if (!TogetherWire.active(player, session)) return;
             try {
-                final MapType manifest = new MapType();
-                final StringBuilder fingerprint = new StringBuilder();
-                long syncMaxBytes = TogetherServerNetwork.syncMaxBytes();
-                if (assetsRoot.exists()) {
-                    Files.walkFileTree(assetsPath, (FileVisitor<? super Path>)new SimpleFileVisitor<Path>(){
+                Map<String, AssetDownloadEntry> entries = new java.util.TreeMap<>();
+                if (Files.isDirectory(root)) {
+                    Files.walkFileTree(root, new SimpleFileVisitor<Path>() {
                         @Override
-                        public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-                            if (!attrs.isRegularFile()) {
-                                return FileVisitResult.CONTINUE;
+                        public FileVisitResult visitFile(Path path, BasicFileAttributes attrs) {
+                            if (!TogetherWire.active(player, session)) return FileVisitResult.TERMINATE;
+                            String relativePath = root.relativize(path).toString().replace(File.separator, "/");
+                            if (!attrs.isRegularFile() || !isAdvertisedAsset(relativePath)) return FileVisitResult.CONTINUE;
+                            try {
+                                AssetDownloadEntry entry = describeAsset(path, attrs);
+                                if (entry != null) entries.put(relativePath, entry);
                             }
-                            String relativePath = assetsPath.relativize(file).toString().replace(File.separator, "/");
-                            if (AssetPaths.isTransferTemp(relativePath)) {
-                                return FileVisitResult.CONTINUE;
+                            catch (IOException e) {
+                                LOGGER.debug("Could not describe asset {}", relativePath, e);
                             }
-                            String modelId = ModelPathUtils.extractModelId(relativePath);
-
-                            if (modelId != null && AssetTombstones.isTombstoned(modelId)) {
-                                return FileVisitResult.CONTINUE;
-                            }
-                            String sha1 = TogetherServerNetwork.sha1OfPathCached(file, file.toFile());
-                            String entry = sha1 + ":" + file.toFile().length() + ":" + attrs.lastModifiedTime().toMillis();
-                            manifest.putString(relativePath, entry);
-                            fingerprint.append(relativePath).append('=').append(entry).append('\n');
                             return FileVisitResult.CONTINUE;
                         }
                     });
                 }
-                long version = TogetherServerNetwork.fingerprintVersion(fingerprint.toString());
+                MapType manifest = new MapType();
+                StringBuilder fingerprint = new StringBuilder();
+                entries.forEach((path, entry) -> {
+                    String encoded = entry.encode();
+                    manifest.putString(path, encoded);
+                    fingerprint.append(path.length()).append(':').append(path).append(encoded).append('\n');
+                });
+                long version = fingerprintVersion(fingerprint.toString());
                 boolean unchanged = clientVersion != 0L && clientVersion == version;
                 server.execute(() -> {
-                    MapType payload = unchanged ? new MapType() : manifest;
-                    TogetherServerNetwork.crusherFor(player).sendGuarded((PlayerEntity)player, CLIENT_ASSET_MANIFEST, (BaseType)payload, outBuf -> {
-                        outBuf.writeBoolean(unchanged);
-                        outBuf.writeLong(version);
+                    if (!TogetherWire.active(player, session)) return;
+                    assetManifests.put(player, new AssetManifest(session, version, Map.copyOf(entries)));
+                    crusherFor(player).sendGuarded(player, CLIENT_ASSET_MANIFEST, unchanged ? new MapType() : manifest, out -> {
+                        out.writeBoolean(unchanged);
+                        out.writeLong(version);
                     });
                 });
             }
             catch (Exception e) {
-                LOGGER.warn("e", e);
+                LOGGER.warn("Could not describe the assets on this server", e);
             }
         });
+    }
+
+    private static boolean isAdvertisedAsset(String path) {
+        String model = ModelPathUtils.extractModelId(path);
+        return AssetPaths.isPublishable(path) && (model == null || !AssetTombstones.isTombstoned(model));
+    }
+
+    private static AssetDownloadEntry describeAsset(Path path, BasicFileAttributes attrs) throws IOException {
+        AssetHash cached = assetDownloadHashes.get(path);
+        if (cached != null && sameAssetFile(cached.attributes, attrs)) return cached.entry;
+        String sha1 = sha1OfPathCached(path, path.toFile());
+        String sha256 = FileHashes.sha256(path);
+        BasicFileAttributes current = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        if (sha256 == null || !sameAssetFile(attrs, current)) return null;
+        AssetDownloadEntry entry = new AssetDownloadEntry(sha1, attrs.size(), attrs.lastModifiedTime().toMillis(), sha256);
+        assetDownloadHashes.put(path, new AssetHash(attrs, entry));
+        return entry;
+    }
+
+    private static boolean sameAssetFile(BasicFileAttributes first, BasicFileAttributes second) {
+        return second.isRegularFile() && first.size() == second.size()
+            && first.lastModifiedTime().equals(second.lastModifiedTime())
+            && java.util.Objects.equals(first.fileKey(), second.fileKey());
     }
 
     private static long fingerprintVersion(String content) {
@@ -1114,32 +1158,34 @@ public class TogetherServerNetwork {
     }
 
     private static void handleAssetRequest(MinecraftServer server, ServerPlayerEntity player, PacketByteBuf buf) {
-        int count = Math.min(buf.readInt(), 4096);
-        ArrayList<String> paths = new ArrayList<String>();
-        for (int i = 0; i < count; ++i) {
-            paths.add(buf.readString());
+        UUID session = TogetherWire.session(player);
+        if (session == null || FilmTransferServer.isLocal(server, player)) return;
+        long version = buf.readLong();
+        int count = buf.readUnsignedShort();
+        if (count == 0 || count > 256) return;
+        List<AssetDownloadRequest> requests = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            requests.add(new AssetDownloadRequest(buf.readUuid(), buf.readString(1024), buf.readString(64)));
         }
-        assetRequestsSeen.addAndGet(paths.size());
-        ASSET_IO_EXECUTOR.execute(() -> {
-            File assetsFolder = BBSMod.getAssetsFolder();
-            ArrayList<String> sent = new ArrayList<>();
-
-            for (String relativePath : paths) {
-                long syncMax;
-                File file;
-                if (!AssetPaths.isPublishable(relativePath) || (file = AssetPaths.resolveExistingFile(assetsFolder, relativePath)) == null || file.length() > TogetherServerNetwork.maxAssetBytes() || file.length() == 0L || (syncMax = TogetherServerNetwork.syncMaxBytes()) > 0L && file.length() > syncMax) continue;
-                String sha1 = "";
-                try {
-                    sha1 = TogetherServerNetwork.sha1OfPathCached(file.toPath(), file);
+        if (buf.isReadable()) return;
+        server.execute(() -> {
+            if (!TogetherWire.active(player, session)) return;
+            AssetManifest manifest = assetManifests.get(player);
+            long limit = syncMaxBytes() > 0 ? Math.min(syncMaxBytes(), maxAssetBytes()) : maxAssetBytes();
+            List<String> queued = new ArrayList<>();
+            assetRequestsSeen.addAndGet(requests.size());
+            for (AssetDownloadRequest request : requests) {
+                AssetDownloadEntry entry = manifest == null || manifest.version != version || !manifest.session.equals(session)
+                    ? null : manifest.entries.get(request.path);
+                if (entry == null || !entry.sha256().equals(request.digest) || !isAdvertisedAsset(request.path)) {
+                    rejectAssetSend(player, session, request.id, "changed");
+                } else if (entry.size() > limit) {
+                    rejectAssetSend(player, session, request.id, "too_large");
+                } else if (enqueueAssetSend(server, player, new AssetSendTask(session, request.id, version, request.path, entry))) {
+                    queued.add(request.path);
                 }
-                catch (Exception exception) {
-                    // empty catch block
-                }
-                sent.add(relativePath);
-                TogetherServerNetwork.enqueueAssetSend(server, player, new AssetSendTask(relativePath, file, file.length(), sha1, false));
             }
-
-            TogetherServerNetwork.recordDownloadBehavior(player, sent);
+            recordDownloadBehavior(player, queued);
         });
     }
 
@@ -1164,10 +1210,11 @@ public class TogetherServerNetwork {
         return null;
     }
 
-    private static void noticeUploadRejected(MinecraftServer server, ServerPlayerEntity player) {        long now = System.currentTimeMillis();
+    private static void noticeUploadRejected(MinecraftServer server, ServerPlayerEntity player, UUID session) {
+        long now = System.currentTimeMillis();
         /* Account-level rejection: no path is known yet, so ack with an empty path. Clients
          * waiting on any upload ack fail fast instead of timing out after 60 s. */
-        TogetherServerNetwork.ackAssetUpload(server, player, "", "", false, "no_permission");
+        TogetherServerNetwork.ackAssetUpload(server, player, session, "", "", false, "no_permission");
         Long last = uploadRejectNoticeAt.get(player.getUuid());
         if (last != null && now - last < 30000L) {
             return;
@@ -1176,21 +1223,10 @@ public class TogetherServerNetwork {
         server.execute(() -> player.sendMessage(Text.translatable("bbs_together.sync.upload.rejected"), false));
     }
 
-    /** The protocol version a player announced, or 0 if it has not said hello yet. */
-    private static int clientProtocol(ServerPlayerEntity player) {
-        Integer version = playerProtocols.get(player.getUuid());
-        return version == null ? 0 : version;
-    }
-
-    /** True when the player's client understands the phase-1 receipts (protocol 5+). */
-    private static boolean supportsSyncReceipts(ServerPlayerEntity player) {
-        return TogetherServerNetwork.clientProtocol(player) >= 5;
-    }
-
     /** Tell an uploader the terminal fate of one uploaded file. Sent after the bytes are on
      *  disk (ok) or after a rejection that will never succeed on retry (not ok). Best-effort:
      *  a dropped receipt only costs the client a timeout, never a corrupted file. */
-    private static void ackAssetUpload(MinecraftServer server, ServerPlayerEntity uploader, String relativePath, String sha1, boolean ok, String code) {
+    private static void ackAssetUpload(MinecraftServer server, ServerPlayerEntity uploader, UUID session, String relativePath, String sha1, boolean ok, String code) {
         if (uploader == null) {
             return;
         }
@@ -1198,7 +1234,7 @@ public class TogetherServerNetwork {
         String hash = sha1 == null ? "" : sha1;
         String reason = code == null ? "" : code;
         server.execute(() -> {
-            if (server.getPlayerManager().getPlayer(uploader.getUuid()) == null) {
+            if (!TogetherWire.active(uploader, session) || server.getPlayerManager().getPlayer(uploader.getUuid()) != uploader) {
                 return;
             }
             try {
@@ -1215,258 +1251,203 @@ public class TogetherServerNetwork {
         });
     }
 
-    /** Acknowledge an inventory/report packet so the client knows the server ingested it and
-     *  can advance its "already reported" state. kind 0 = asset report, 1 = film inventory. */
-    private static void ackInventoryReport(MinecraftServer server, ServerPlayerEntity player, long reportId, int kind, int entries) {
-        if (reportId == 0L || player == null || !TogetherServerNetwork.supportsSyncReceipts(player)) {
-            return;
-        }
-        server.execute(() -> {
-            if (server.getPlayerManager().getPlayer(player.getUuid()) == null) {
-                return;
-            }
-            try {
-                TogetherServerNetwork.crusherFor(player).sendGuarded((PlayerEntity)player, CLIENT_ASSET_INVENTORY_ACK, new byte[0], out -> {
-                    out.writeLong(reportId);
-                    out.writeByte(kind);
-                    out.writeInt(entries);
-                });
-            }
-            catch (Exception e) {
-                LOGGER.warn("e", e);
-            }
+    private static void ackInventoryReport(ServerPlayerEntity player, long reportId, int kind, int entries) {
+        crusherFor(player).sendGuarded(player, CLIENT_ASSET_INVENTORY_ACK, new byte[0], out -> {
+            out.writeLong(reportId);
+            out.writeByte(kind);
+            out.writeInt(entries);
         });
     }
 
-    /** Tell a client that one requested asset push was dropped (e.g. queue full) so it can back
-     *  off instead of assuming the file is on its way. */
-    private static void rejectAssetSend(MinecraftServer server, ServerPlayerEntity player, String relativePath, String reason) {
-        if (player == null || !TogetherServerNetwork.supportsSyncReceipts(player)) {
-            return;
-        }
-        String path = relativePath == null ? "" : relativePath;
-        String code = reason == null ? "" : reason;
-        server.execute(() -> {
-            if (server.getPlayerManager().getPlayer(player.getUuid()) == null) {
-                return;
-            }
-            try {
-                TogetherServerNetwork.crusherFor(player).sendGuarded((PlayerEntity)player, CLIENT_ASSET_REJECTED, new byte[0], out -> {
-                    out.writeString(path, 512);
-                    out.writeString(code, 32);
-                });
-            }
-            catch (Exception e) {
-                LOGGER.warn("e", e);
-            }
-        });
+    /** Report a failed approved attempt to its originating connection. */
+    private static void rejectAssetSend(ServerPlayerEntity player, UUID session, UUID request, String reason) {
+        if (!TogetherWire.active(player, session)) return;
+        PacketByteBuf buf = PacketByteBufs.create();
+        buf.writeUuid(request);
+        buf.writeString(reason, 32);
+        TogetherServerNetworking.send(player, CLIENT_ASSET_REJECTED, buf);
     }
 
     private static void handleAssetUpload(MinecraftServer server, ServerPlayerEntity uploader, PacketByteBuf buf) {
+        UUID session = TogetherWire.session(uploader);
+        if (session == null) return;
         if (!BbsOpManager.isAllowed(uploader, BbsOpDomain.UPLOAD)) {
-            TogetherServerNetwork.noticeUploadRejected(server, uploader);
+            noticeUploadRejected(server, uploader, session);
             return;
         }
-        TogetherServerNetwork.crusherFor(uploader).receive(buf, (bytes, sourceBuf) -> {
+        crusherFor(uploader).receive(buf, (bytes, sourceBuf) -> {
             int headerSize = sourceBuf.readableBytes();
-
-            if (headerSize < 0 || headerSize > 1024 * 1024) {
-                return;
-            }
-
+            if (headerSize > 1024 * 1024) return;
             byte[] header = new byte[headerSize];
             sourceBuf.readBytes(header);
             ASSET_WRITE_EXECUTOR.execute(() -> {
-            PacketByteBuf packetByteBuf = PacketByteBufs.create();
-            packetByteBuf.writeBytes(header);
-            block19: {
-                int seqTotal;
-                String relativePath = packetByteBuf.readString();
-                BbsOpDomain contentDomain = assetContentDomain(relativePath);
-
-                if (contentDomain != null && !BbsOpManager.isAllowed(uploader, contentDomain)) {
-                    TogetherServerNetwork.ackAssetUpload(server, uploader, relativePath, "", false, "no_permission");
-                    return;
-                }
-                int seq = packetByteBuf.readableBytes() >= 4 ? packetByteBuf.readInt() : 0;
-                int n = seqTotal = packetByteBuf.readableBytes() >= 4 ? packetByteBuf.readInt() : 1;
-                long totalSize = packetByteBuf.readableBytes() >= 8 ? packetByteBuf.readLong() : (bytes == null ? 0L : (long)bytes.length);
-                String sha1 = packetByteBuf.readableBytes() > 0 ? packetByteBuf.readString() : "";
-                long uploadMtime = packetByteBuf.readableBytes() >= 8 ? packetByteBuf.readLong() : 0L;
-                /* CAS token from new clients: the server mtime the content was based on.
-                 * Old clients omit it (0) and keep the legacy behaviour. */
-                long baseMtime = packetByteBuf.readableBytes() >= 8 ? packetByteBuf.readLong() : 0L;
-                long receivedAt = System.currentTimeMillis();
-                if (uploadMtime <= 0L || uploadMtime > receivedAt + 60000L) {
-                    uploadMtime = receivedAt;
-                }
-                if (relativePath.contains("..") || relativePath.startsWith("/")) {
-                    TogetherServerNetwork.ackAssetUpload(server, uploader, relativePath, "", false, "bad_path");
-                    return;
-                }
-                if (seqTotal < 1 || seqTotal > 4096 || seq < 0 || seq >= seqTotal) {
-                    TogetherServerNetwork.ackAssetUpload(server, uploader, relativePath, "", false, "bad_seq");
-                    return;
-                }
-                if (bytes == null || totalSize > TogetherServerNetwork.maxAssetBytes()) {
-                    TogetherServerNetwork.ackAssetUpload(server, uploader, relativePath, sha1, false, "too_large");
-                    return;
-                }
-                long uploadSyncMax = TogetherServerNetwork.syncMaxBytes();
-                if (uploadSyncMax > 0L && totalSize > uploadSyncMax) {
-                    TogetherServerNetwork.ackAssetUpload(server, uploader, relativePath, sha1, false, "too_large");
-                    return;
-                }
-                File assetsFolder = BBSMod.getAssetsFolder();
-                if (assetsFolder == null) {
-                    TogetherServerNetwork.ackAssetUpload(server, uploader, relativePath, sha1, false, "no_assets");
-                    return;
-                }
-                String uploadModelId = ModelPathUtils.extractModelId(relativePath);
-                if (uploadModelId != null && TogetherServerNetwork.isModelTombstoned(uploadModelId)) {
-                    LOGGER.warn("[BBSTogether] Ignored upload of recently deleted model " + uploadModelId + " from " + PlayerCompat.name(uploader.getGameProfile()));
-                    TogetherServerNetwork.ackAssetUpload(server, uploader, relativePath, sha1, false, "deleted");
-                    return;
-                }
-                if (uploadModelId != null && !AssetLockManager.canEdit(uploader.getUuid(), AssetLockType.MODEL, uploadModelId)) {
-                    AssetLockManager.notifyLocked(server, uploader, AssetLockType.MODEL);
-                    TogetherServerNetwork.ackAssetUpload(server, uploader, relativePath, sha1, false, "locked");
-                    return;
-                }
-                Path target = AssetPaths.resolveSafe(assetsFolder, relativePath);
-                if (target == null || target.getParent() == null) {
-                    TogetherServerNetwork.ackAssetUpload(server, uploader, relativePath, sha1, false, "bad_path");
-                    return;
-                }
-                if (!TogetherServerNetwork.uploadBaseMatches(target, baseMtime)) {
-                    LOGGER.warn("[BBS Assets] Upload rejected (stale base): " + relativePath);
-                    TogetherServerNetwork.ackAssetUpload(server, uploader, relativePath, sha1, false, "stale_base");
-                    TogetherServerNetwork.sendAssetManifest(server, uploader);
-                    return;
-                }
+                if (!TogetherWire.active(uploader, session)) return;
+                PacketByteBuf data = PacketByteBufs.create();
                 try {
-                    boolean changed;
-                    String existingSha1;
-                    TransferLog.ingressBegin();
-                    long ingressWait = AssetIngressBudget.reserve(bytes.length);
-                    if (ingressWait > 0L) {
-                        try {
-                            TimeUnit.NANOSECONDS.sleep(ingressWait);
-                        }
-                        catch (InterruptedException interrupted) {
-                            Thread.currentThread().interrupt();
-                            TogetherServerNetwork.ackAssetUpload(server, uploader, relativePath, sha1, false, "interrupted");
-                            return;
-                        }
-                    }
-                    Files.createDirectories(target.getParent(), new FileAttribute[0]);
-                    long stampMtime = uploadMtime > 0L ? uploadMtime : System.currentTimeMillis();
-                    if (seqTotal > 1) {
-                        Path tmp = target.resolveSibling(target.getFileName().toString() + "." + uploader.getUuid() + ".bbsup");
-                        if (seq == 0) {
-                            Files.write(tmp, bytes, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
-                        } else {
-                            if (!Files.isRegularFile(tmp)) {
-                                TogetherServerNetwork.ackAssetUpload(server, uploader, relativePath, sha1, false, "missing_part");
-                                return;
-                            }
-                            Files.write(tmp, bytes, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-                        }
-                        long received = Files.size(tmp);
-                        if ((totalSize > 0 && received > totalSize) || (uploadSyncMax > 0 && received > uploadSyncMax)) {
-                            Files.deleteIfExists(tmp);
-                            TogetherServerNetwork.ackAssetUpload(server, uploader, relativePath, sha1, false, "too_large");
-                            return;
-                        }
-                        if (seq < seqTotal - 1) {
-                            return;
-                        }
-                        if (totalSize > 0 && received != totalSize) {
-                            Files.deleteIfExists(tmp);
-                            TogetherServerNetwork.ackAssetUpload(server, uploader, relativePath, sha1, false, "incomplete");
-                            return;
-                        }
-                        String actual = TogetherServerNetwork.sha1OfPath(tmp);
-                        if (!sha1.isEmpty() && !actual.equalsIgnoreCase(sha1)) {
-                            Files.deleteIfExists(tmp);
-                            LOGGER.warn("[BBS Assets] Upload rejected (sha1 mismatch): " + relativePath);
-                            TogetherServerNetwork.ackAssetUpload(server, uploader, relativePath, sha1, false, "sha_mismatch");
-                            return;
-                        }
-                        if (!TogetherServerNetwork.uploadBaseMatches(target, baseMtime)) {
-                            Files.deleteIfExists(tmp);
-                            LOGGER.warn("[BBS Assets] Upload rejected (stale base at final slice): " + relativePath);
-                            TogetherServerNetwork.ackAssetUpload(server, uploader, relativePath, sha1, false, "stale_base");
-                            TogetherServerNetwork.sendAssetManifest(server, uploader);
-                            return;
-                        }
-                        TogetherServerNetwork.moveAtomically(tmp, target);
-                        try {
-                            Files.setLastModifiedTime(target, FileTime.fromMillis(stampMtime));
-                        }
-                        catch (Exception stamp) {
-                            // empty catch block
-                        }
-                        TogetherServerNetwork.finalizeUpload(server, uploader, relativePath, target, totalSize, actual, true);
-                        break block19;
-                    }
-                    String actual = TogetherServerNetwork.sha1OfBytes(bytes);
-                    if (!sha1.isEmpty() && !actual.equalsIgnoreCase(sha1)) {
-                        LOGGER.warn("[BBS Assets] Upload rejected (sha1 mismatch): " + relativePath);
-                        TogetherServerNetwork.ackAssetUpload(server, uploader, relativePath, sha1, false, "sha_mismatch");
-                        return;
-                    }
-                    String string = existingSha1 = Files.exists(target, new LinkOption[0]) ? TogetherServerNetwork.sha1OfPathCached(target, target.toFile()) : null;
-                    changed = existingSha1 == null || !existingSha1.equalsIgnoreCase(actual);
-                    if (changed) {
-                        if (!TogetherServerNetwork.uploadBaseMatches(target, baseMtime)) {
-                            LOGGER.warn("[BBS Assets] Upload rejected (stale base): " + relativePath);
-                            TogetherServerNetwork.ackAssetUpload(server, uploader, relativePath, sha1, false, "stale_base");
-                            TogetherServerNetwork.sendAssetManifest(server, uploader);
-                            return;
-                        }
-                        Path tmp = target.resolveSibling(target.getFileName().toString() + "." + uploader.getUuid() + ".bbsuptmp");
-                        Files.write(tmp, bytes, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
-                        TogetherServerNetwork.moveAtomically(tmp, target);
-                        try {
-                            Files.setLastModifiedTime(target, FileTime.fromMillis(stampMtime));
-                        }
-                        catch (Exception exception) {
-                            // empty catch block
-                        }
-                        TogetherServerNetwork.finalizeUpload(server, uploader, relativePath, target, totalSize, actual, true);
-                        break block19;
-                    }
-                    TogetherServerNetwork.finalizeUpload(server, uploader, relativePath, target, totalSize, actual, false);
+                    data.writeBytes(header);
+                    writeAssetUpload(server, uploader, session, bytes, data);
                 }
-                catch (Exception e) {
-                    TogetherServerNetwork.ackAssetUpload(server, uploader, relativePath, sha1, false, "io_error");
-                    LOGGER.warn("e", e);
+                catch (RuntimeException e) {
+                    LOGGER.debug("Malformed asset upload", e);
                 }
-            }
+                finally {
+                    data.release();
+                }
             });
         });
     }
 
-    private static void finalizeUpload(MinecraftServer server, ServerPlayerEntity uploader, String relativePath, Path target, long size, String sha1, boolean changed) {
-        try {
-            TogetherServerNetwork.cacheAssetHash(target, Files.getLastModifiedTime(target, new LinkOption[0]).toMillis(), target.toFile().length(), sha1);
-        }
-        catch (Exception exception) {
-            // empty catch block
-        }
-        TransferLog.ingress(uploader.getUuid(), relativePath, size, changed);
-        /* The bytes are on disk either way; an unchanged re-upload is still a success from the
-         * client's point of view (idempotent retry after a lost ack). */
-        TogetherServerNetwork.ackAssetUpload(server, uploader, relativePath, sha1, true, "");
-        if (changed) {
-            TogetherServerNetwork.recordUploadBehavior(uploader, relativePath, size);
-        }
-        if (!changed) {
+    private static void writeAssetUpload(MinecraftServer server, ServerPlayerEntity uploader, UUID session,
+                                         byte[] bytes, PacketByteBuf data) {
+        String path = data.readString(1024);
+        BbsOpDomain domain = assetContentDomain(path);
+        if (!BbsOpManager.isAllowed(uploader, BbsOpDomain.UPLOAD) || (domain != null && !BbsOpManager.isAllowed(uploader, domain))) {
+            ackAssetUpload(server, uploader, session, path, "", false, "no_permission");
             return;
         }
-        TogetherServerNetwork.scheduleAssetsChangedPing(server, uploader);
-        TogetherServerNetwork.queueAssetHint(server, uploader, relativePath, sha1, size);
+        int seq = data.readableBytes() >= 4 ? data.readInt() : 0;
+        int count = data.readableBytes() >= 4 ? data.readInt() : 1;
+        long size = data.readableBytes() >= 8 ? data.readLong() : bytes == null ? 0L : bytes.length;
+        String sha1 = data.isReadable() ? data.readString(64) : "";
+        long mtime = data.readableBytes() >= 8 ? data.readLong() : 0L;
+        long baseMtime = data.readableBytes() >= 8 ? data.readLong() : 0L;
+        long now = System.currentTimeMillis();
+        if (mtime <= 0L || mtime > now + 60000L) mtime = now;
+        if (!AssetPaths.isPublishable(path)) {
+            ackAssetUpload(server, uploader, session, path, "", false, "bad_path");
+            return;
+        }
+        if (count < 1 || count > 4096 || seq < 0 || seq >= count) {
+            ackAssetUpload(server, uploader, session, path, "", false, "bad_seq");
+            return;
+        }
+        long configuredLimit = syncMaxBytes();
+        long limit = configuredLimit > 0L ? Math.min(configuredLimit, maxAssetBytes()) : maxAssetBytes();
+        if (bytes == null || size < 0L || size > limit || bytes.length > limit) {
+            ackAssetUpload(server, uploader, session, path, sha1, false, "too_large");
+            return;
+        }
+        File root = BBSMod.getAssetsFolder();
+        if (root == null) {
+            ackAssetUpload(server, uploader, session, path, sha1, false, "no_assets");
+            return;
+        }
+        String model = ModelPathUtils.extractModelId(path);
+        if (model != null && isModelTombstoned(model)) {
+            ackAssetUpload(server, uploader, session, path, sha1, false, "deleted");
+            return;
+        }
+        if (model != null && !AssetLockManager.canEdit(uploader.getUuid(), AssetLockType.MODEL, model)) {
+            AssetLockManager.notifyLocked(server, uploader, AssetLockType.MODEL);
+            ackAssetUpload(server, uploader, session, path, sha1, false, "locked");
+            return;
+        }
+        Path target = AssetPaths.resolveSafe(root, path);
+        if (target == null || target.getParent() == null) {
+            ackAssetUpload(server, uploader, session, path, sha1, false, "bad_path");
+            return;
+        }
+        Path temp = target.resolveSibling(target.getFileName() + "." + session + ".bbsup");
+        if (!uploadBaseMatches(target, baseMtime)) {
+            discardAssetUploadTemp(session, temp);
+            ackAssetUpload(server, uploader, session, path, sha1, false, "stale_base");
+            if (TogetherWire.active(uploader, session)) sendAssetManifest(server, uploader);
+            return;
+        }
+        boolean keepPartial = false;
+        try {
+            TransferLog.ingressBegin();
+            long wait = AssetIngressBudget.reserve(bytes.length);
+            if (wait > 0L) TimeUnit.NANOSECONDS.sleep(wait);
+            synchronized (TogetherWire.class) {
+                if (!TogetherWire.active(uploader, session)) return;
+                assetUploadTemps.computeIfAbsent(session, key -> new HashSet<>()).add(temp);
+            }
+            Files.createDirectories(target.getParent());
+            if (seq == 0) {
+                Files.write(temp, bytes, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+            } else {
+                if (!Files.isRegularFile(temp)) {
+                    ackAssetUpload(server, uploader, session, path, sha1, false, "missing_part");
+                    return;
+                }
+                Files.write(temp, bytes, StandardOpenOption.APPEND);
+            }
+            long received = Files.size(temp);
+            if (received > limit || (size > 0L && received > size)) {
+                ackAssetUpload(server, uploader, session, path, sha1, false, "too_large");
+                return;
+            }
+            if (seq < count - 1) {
+                keepPartial = true;
+                return;
+            }
+            if (size > 0L && received != size) {
+                ackAssetUpload(server, uploader, session, path, sha1, false, "incomplete");
+                return;
+            }
+            String actual = count == 1 ? sha1OfBytes(bytes) : sha1OfPath(temp);
+            if (!sha1.isEmpty() && !actual.equalsIgnoreCase(sha1)) {
+                ackAssetUpload(server, uploader, session, path, sha1, false, "sha_mismatch");
+                return;
+            }
+            boolean changed = count > 1 || !Files.exists(target) || !actual.equalsIgnoreCase(sha1OfPathCached(target, target.toFile()));
+            if (changed) {
+                try { Files.setLastModifiedTime(temp, FileTime.fromMillis(mtime)); }
+                catch (IOException ignored) {}
+                synchronized (TogetherWire.class) {
+                    if (!TogetherWire.active(uploader, session)) return;
+                    if (!uploadBaseMatches(target, baseMtime)) {
+                        ackAssetUpload(server, uploader, session, path, sha1, false, "stale_base");
+                        sendAssetManifest(server, uploader);
+                        return;
+                    }
+                    moveAtomically(temp, target);
+                }
+            }
+            finalizeUpload(server, uploader, session, path, target, size, actual, changed);
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            ackAssetUpload(server, uploader, session, path, sha1, false, "interrupted");
+        }
+        catch (IOException e) {
+            if (TogetherWire.active(uploader, session)) {
+                ackAssetUpload(server, uploader, session, path, sha1, false, "io_error");
+                LOGGER.warn("Could not write asset upload {}", path, e);
+            }
+        }
+        finally {
+            if (!keepPartial || !TogetherWire.active(uploader, session)) discardAssetUploadTemp(session, temp);
+        }
+    }
+
+    private static void discardAssetUploadTemp(UUID session, Path temp) {
+        synchronized (TogetherWire.class) {
+            Set<Path> temps = assetUploadTemps.get(session);
+            if (temps != null) {
+                temps.remove(temp);
+                if (temps.isEmpty()) assetUploadTemps.remove(session);
+            }
+        }
+        deleteAssetUploadTemp(temp);
+    }
+
+    private static void deleteAssetUploadTemp(Path temp) {
+        try { Files.deleteIfExists(temp); }
+        catch (IOException e) { LOGGER.debug("Could not remove asset upload staging file {}", temp, e); }
+    }
+
+    private static void finalizeUpload(MinecraftServer server, ServerPlayerEntity uploader, UUID session,
+                                       String path, Path target, long size, String sha1, boolean changed) {
+        try { cacheAssetHash(target, Files.getLastModifiedTime(target).toMillis(), target.toFile().length(), sha1); }
+        catch (IOException ignored) {}
+        TransferLog.ingress(uploader.getUuid(), path, size, changed);
+        ackAssetUpload(server, uploader, session, path, sha1, true, "");
+        if (!changed) return;
+        recordUploadBehavior(uploader, path, size);
+        scheduleAssetsChangedPing(server, uploader);
+        queueAssetHint(server, uploader, path, sha1, size);
     }
 
     public static void broadcastAssetsChanged(MinecraftServer server) {
@@ -1493,32 +1474,24 @@ public class TogetherServerNetwork {
             }
             try {
                 server.execute(() -> {
-                    File assetsFolder = BBSMod.getAssetsFolder();
                     for (ServerPlayerEntity other : server.getPlayerManager().getPlayerList()) {
                         Boolean pref;
                         if (other.getUuid().equals(uploaderId) || (pref = playerReceivePush.get(other.getUuid())) != null && !pref.booleanValue()) continue;
-                        boolean hintCapable = TogetherServerNetworking.canSend((ServerPlayerEntity)other, (Identifier)CLIENT_ASSET_HINT);
+                        if (TogetherWire.session(other) == null || FilmTransferServer.isLocal(server, other)) continue;
                         Map<String, String> owned = playerOwnedAssets.get(other.getUuid());
                         MapType payload = new MapType();
                         for (Map.Entry e : hints.entrySet()) {
                             String entry = (String)e.getValue();
                             String hintSha1 = entry.substring(0, entry.indexOf(58));
                             if (owned != null && hintSha1.equalsIgnoreCase(owned.get(e.getKey()))) continue;
-                            if (hintCapable) {
-                                payload.putString((String)e.getKey(), entry);
-                                continue;
-                            }
-                            File legacy = new File(assetsFolder, ((String)e.getKey()).replace("/", File.separator));
-                            if (!legacy.isFile() || legacy.length() <= 0L) continue;
-                            TogetherServerNetwork.enqueueAssetSend(server, other, new AssetSendTask((String)e.getKey(), legacy, legacy.length(), hintSha1, true));
+                            payload.putString((String)e.getKey(), entry);
                         }
-                        if (!hintCapable || payload.keys().isEmpty()) continue;
+                        if (payload.keys().isEmpty()) continue;
                         TogetherServerNetwork.crusherFor(other).sendGuarded((PlayerEntity)other, CLIENT_ASSET_HINT, (BaseType)payload, null);
                     }
                 });
             }
             catch (Exception exception) {
-                // empty catch block
             }
         }, 2000L, TimeUnit.MILLISECONDS);
     }
@@ -1539,126 +1512,123 @@ public class TogetherServerNetwork {
                 });
             }
             catch (Exception exception) {
-                // empty catch block
             }
         }, 2000L, TimeUnit.MILLISECONDS);
     }
 
-    private static void enqueueAssetSend(MinecraftServer server, ServerPlayerEntity player, AssetSendTask task) {
-        UUID uuid = player.getUuid();
-        LinkedBlockingQueue queue = assetSendQueues.computeIfAbsent(uuid, k -> new LinkedBlockingQueue());
-        if (queue.size() >= ASSET_QUEUE_MAX) {
+    private static boolean enqueueAssetSend(MinecraftServer server, ServerPlayerEntity player, AssetSendTask task) {
+        AssetSendQueue queue = assetSendQueues.computeIfAbsent(player, key -> new AssetSendQueue());
+        if (!queue.pending.offer(task)) {
             assetPendingDropped.incrementAndGet();
-            TogetherServerNetwork.rejectAssetSend(server, player, task.relativePath, "queue_full");
-            return;
+            rejectAssetSend(player, task.session, task.request, "queue_full");
+            return false;
         }
-        queue.add(task);
         assetTasksSent.incrementAndGet();
-        AtomicBoolean draining = assetDrainActive.computeIfAbsent(uuid, k -> new AtomicBoolean(false));
-        if (draining.compareAndSet(false, true)) {
-            Thread drainThread = new Thread(() -> {
-                try {
-                    while (true) {
-                        LinkedBlockingQueue<AssetSendTask> q;
-                        AssetSendTask t;
-                        AssetSendTask assetSendTask = t = (q = assetSendQueues.get(uuid)) == null ? null : q.poll();
-                        if (t == null) {
-                            assetDrainActive.remove(uuid);
-                            q = assetSendQueues.get(uuid);
-                            if (q != null) {
-                                if (q.isEmpty()) {
-                                } else if (assetDrainActive.computeIfAbsent(uuid, k -> new AtomicBoolean(false)).compareAndSet(false, true)) continue;
-                            }
-                            break;
-                        }
-                        TogetherServerNetwork.sendTaskInBatches(server, player, t);
-                    }
+        startAssetDrain(server, player, queue);
+        return true;
+    }
+
+    private static void startAssetDrain(MinecraftServer server, ServerPlayerEntity player, AssetSendQueue queue) {
+        if (!queue.draining.compareAndSet(false, true)) return;
+        Thread drain = new Thread(() -> {
+            try {
+                AssetSendTask task;
+                while (assetSendQueues.get(player) == queue && (task = queue.pending.poll()) != null) {
+                    sendTaskInBatches(server, player, task);
                 }
-                finally {
-                    assetDrainActive.remove(uuid);
-                }
-            }, "BBSTogether-AssetDrain-" + String.valueOf(uuid));
-            drainThread.setDaemon(true);
-            drainThread.start();
-        }
+            }
+            finally {
+                queue.draining.set(false);
+                if (assetSendQueues.get(player) == queue && !queue.pending.isEmpty()) startAssetDrain(server, player, queue);
+            }
+        }, "BBSTogether-AssetDrain-" + player.getUuid());
+        drain.setDaemon(true);
+        drain.start();
+    }
+
+    private static boolean assetSendAllowed(ServerPlayerEntity player, AssetSendTask task) {
+        AssetManifest manifest = assetManifests.get(player);
+        return TogetherWire.active(player, task.session) && manifest != null && manifest.session.equals(task.session)
+            && manifest.version == task.version && task.entry.equals(manifest.entries.get(task.path))
+            && isAdvertisedAsset(task.path);
     }
 
     private static void sendTaskInBatches(MinecraftServer server, ServerPlayerEntity player, AssetSendTask task) {
-        long interval = Math.max(0L, TogetherServerNetwork.sendIntervalMs());
-        long batchBytes = Math.max(30720L, TogetherServerNetwork.sendBatchBytes());
-        long size = task.size;
-        if (size <= 0L) {
-            return;
-        }
-        AssetEgressBudget.sync();
-        int totalSlices = (int)Math.max(1L, (size + batchBytes - 1L) / batchBytes);
-        int fTotal = totalSlices;
-        long transferStartNs = TransferLog.begin("egress", player.getUuid(), task.relativePath, size);
-        long transferBudgetWaitNs = 0L;
-        /* Count what actually reached a socket: TransferLog.complete only runs for slices that
-         * were written, so dead transfers stay visible to the ops tooling. */
-        AtomicInteger finishedSlices = new AtomicInteger(0);
-        AtomicInteger sentSlices = new AtomicInteger(0);
-        AtomicBoolean settled = new AtomicBoolean(false);
-        AtomicLong budgetWaitTotal = new AtomicLong(0L);
+        if (!TogetherWire.active(player, task.session)) return;
+        int batchBytes = (int) Math.min(8 * 1024 * 1024L, sendBatchBytes());
+        long interval = Math.max(0L, sendIntervalMs());
+        long size = task.entry.size();
+        long start = TransferLog.begin("egress", player.getUuid(), task.path, size);
+        long budgetWait = 0L;
         try {
-            for (int seq = 0; seq < totalSlices; ++seq) {
-                int fSeq = seq;
-                long budgetWaitNs = AssetEgressBudget.reserve((int)Math.min(batchBytes, size - (long)seq * batchBytes));
-                transferBudgetWaitNs += Math.max(0L, budgetWaitNs);
-                budgetWaitTotal.addAndGet(Math.max(0L, budgetWaitNs));
-                if (budgetWaitNs > 0L) {
-                    Thread.sleep(budgetWaitNs / 1000000L);
+            File root = BBSMod.getAssetsFolder();
+            File file = AssetPaths.resolveExistingFile(root, task.path);
+            if (file == null || file.length() != size || !assetSendAllowed(player, task)) throw new AssetVersionChanged();
+            MessageDigest versionDigest = MessageDigest.getInstance("SHA-256");
+            MessageDigest batchDigest = MessageDigest.getInstance("SHA-256");
+            List<byte[]> batches = new ArrayList<>();
+            // Verify the approved version before the first byte and verify each batch again as it leaves.
+            for (long offset = 0; offset < size; offset += batchBytes) {
+                if (!assetSendAllowed(player, task)) throw new AssetVersionChanged();
+                byte[] bytes = readSlice(file, offset, (int) Math.min(batchBytes, size - offset));
+                if (bytes == null) throw new AssetVersionChanged();
+                versionDigest.update(bytes);
+                batches.add(batchDigest.digest(bytes));
+            }
+            if (!task.entry.sha256().equals(java.util.HexFormat.of().formatHex(versionDigest.digest()))) throw new AssetVersionChanged();
+            AssetEgressBudget.sync();
+            long offset = 0L;
+            for (byte[] expected : batches) {
+                if (!assetSendAllowed(player, task)) throw new AssetVersionChanged();
+                int length = (int) Math.min(batchBytes, size - offset);
+                long delay = Math.max(0L, AssetEgressBudget.reserve(length));
+                budgetWait += delay;
+                if (delay >= 1_000_000L) Thread.sleep(delay / 1_000_000L);
+                if (!assetSendAllowed(player, task) || !file.equals(AssetPaths.resolveExistingFile(root, task.path))) throw new AssetVersionChanged();
+                byte[] bytes = readSlice(file, offset, length);
+                if (bytes == null || !MessageDigest.isEqual(expected, batchDigest.digest(bytes))) throw new AssetVersionChanged();
+                sendAssetBatch(server, player, task, offset, bytes);
+                offset += length;
+                if (offset < size && interval > 0L) Thread.sleep(interval);
+            }
+            if (size == 0L) sendAssetBatch(server, player, task, 0L, new byte[0]);
+            TransferLog.complete("egress", player.getUuid(), task.path, size, start, budgetWait);
+        }
+        catch (Exception e) {
+            TransferLog.failed("egress", player.getUuid(), task.path, size, start, budgetWait, e);
+            String reason = e instanceof AssetVersionChanged ? "changed" : "send_failed";
+            server.execute(() -> rejectAssetSend(player, task.session, task.request, reason));
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        }
+    }
+
+    private static void sendAssetBatch(MinecraftServer server, ServerPlayerEntity player, AssetSendTask task,
+                                       long offset, byte[] bytes) throws Exception {
+        var sent = new java.util.concurrent.CompletableFuture<Boolean>();
+        server.execute(() -> {
+            try {
+                if (!assetSendAllowed(player, task) || !server.getPlayerManager().getPlayerList().contains(player)) {
+                    sent.complete(false);
+                    return;
                 }
-                /* Read the slice on this (drain) thread: a 1 MiB file read on the server thread
-                 * stalls every player for the duration of the read. */
-                byte[] slice = TogetherServerNetwork.readSlice(task.file, (long)fSeq * batchBytes, (int)Math.min(batchBytes, size - (long)fSeq * batchBytes));
-                long modified = task.file.lastModified();
-                server.execute(() -> {
-                    boolean sent = false;
-                    try {
-                        if (server.getPlayerManager().getPlayerList().contains(player) && slice != null) {
-                            TogetherServerNetwork.crusherFor(player).sendGuarded((PlayerEntity)player, CLIENT_ASSET_FILE, slice, outBuf -> {
-                                outBuf.writeString(task.relativePath);
-                                outBuf.writeBoolean(task.isPush);
-                                outBuf.writeInt(fSeq);
-                                outBuf.writeInt(fTotal);
-                                outBuf.writeLong(task.size);
-                                outBuf.writeString(task.sha1 == null ? "" : task.sha1);
-                                outBuf.writeLong(modified);
-                            });
-                            assetBytesSent.addAndGet(slice.length);
-                            sent = true;
-                        }
-                    }
-                    catch (Exception e) {
-                        LOGGER.warn("e", e);
-                    }
-                    finally {
-                        if (sent) {
-                            sentSlices.incrementAndGet();
-                        }
-                        if (finishedSlices.incrementAndGet() >= fTotal && settled.compareAndSet(false, true)) {
-                            if (sentSlices.get() >= fTotal) {
-                                TransferLog.complete("egress", player.getUuid(), task.relativePath, size, transferStartNs, budgetWaitTotal.get());
-                            }
-                            else {
-                                TransferLog.failed("egress", player.getUuid(), task.relativePath, size, transferStartNs, budgetWaitTotal.get(), new RuntimeException("sent " + sentSlices.get() + "/" + fTotal + " slices"));
-                                TogetherServerNetwork.rejectAssetSend(server, player, task.relativePath, "send_failed");
-                            }
-                        }
-                    }
-                });
-                if (seq >= totalSlices - 1 || interval <= 0L) continue;
-                Thread.sleep(interval);
+                int index = 0;
+                do {
+                    int length = Math.min(AssetDownloadEntry.CHUNK_BYTES, bytes.length - index);
+                    PacketByteBuf buf = PacketByteBufs.create();
+                    buf.writeUuid(task.request);
+                    buf.writeLong(offset + index);
+                    buf.writeBytes(bytes, index, length);
+                    TogetherServerNetworking.send(player, CLIENT_ASSET_FILE, buf);
+                    index += length;
+                } while (index < bytes.length);
+                assetBytesSent.addAndGet(bytes.length);
+                sent.complete(true);
             }
-        }
-        catch (InterruptedException e) {
-            if (settled.compareAndSet(false, true)) {
-                TransferLog.failed("egress", player.getUuid(), task.relativePath, size, transferStartNs, transferBudgetWaitNs, e);
+            catch (Exception e) {
+                sent.completeExceptionally(e);
             }
-            Thread.currentThread().interrupt();
-        }
+        });
+        if (!sent.get(30, TimeUnit.SECONDS)) throw new AssetVersionChanged();
     }
 
     private static byte[] readSlice(File file, long offset, int length) {
@@ -1698,22 +1668,13 @@ public class TogetherServerNetwork {
         if (server == null || filmId == null || clipData == null) {
             return;
         }
-        List<String> path = new ArrayList<String>();
-        path.add("camera");
-        path.add(String.valueOf(index));
+        FilmSyncMetadata metadata = new FilmSyncMetadata(filmId, branch, List.of("camera", String.valueOf(index)));
         byte[] data = DataStorageUtils.writeToBytes(clipData);
         for (Map.Entry<UUID, String> entry : playerEditingFilm.entrySet()) {
             if (!entry.getValue().equals(filmId)) continue;
             ServerPlayerEntity other = server.getPlayerManager().getPlayer(entry.getKey());
             if (other == null || !TogetherServerNetwork.playerBranch(filmId, other).equals(branch)) continue;
-            TogetherServerNetwork.crusherFor(other).sendGuarded((PlayerEntity) other, CLIENT_FILM_DATA_SYNC, data, outBuf -> {
-                outBuf.writeString(filmId);
-                outBuf.writeString(branch);
-                outBuf.writeInt(path.size());
-                for (String s : path) {
-                    outBuf.writeString(s);
-                }
-            });
+            TogetherServerNetwork.crusherFor(other).sendGuarded(other, CLIENT_FILM_DATA_SYNC, data, metadata::writeToClient);
         }
     }
 
@@ -1736,7 +1697,6 @@ public class TogetherServerNetwork {
                 server.execute(() -> TogetherServerNetwork.saveIfDirty(key));
             }
             catch (Exception exception) {
-                // empty catch block
             }
         }, delay, TimeUnit.MILLISECONDS));
     }
@@ -1786,148 +1746,87 @@ public class TogetherServerNetwork {
     }
 
     private static void handleHello(MinecraftServer server, ServerPlayerEntity player, PacketByteBuf buf) {
-        int protocol = buf.isReadable(4) ? buf.readInt() : 0;
-        playerProtocols.put(player.getUuid(), protocol);
-        /* Both ends now know each other's protocol. A client older than 2.1 speaks protocol 0-2
-         * and has no receipts at all; a client newer than this server depends on features this
-         * server cannot provide. Either way the connection still runs in the common subset, but
-         * we say so once so an admin can spot a mismatched deployment instead of chasing
-         * silently missing sync. We do NOT disconnect: mod clients are lenient about unknown
-         * channels, and a hard kick on every join is a worse failure than degraded receipts. */
-        if (protocol > PROTOCOL_VERSION) {
-            LOGGER.warn("[BBSTogether] Player " + player.getName().getString()
-                + " speaks protocol " + protocol + ", newer than this server's " + PROTOCOL_VERSION
-                + "; running in the common subset (some sync features may be unavailable).");
-        }
-        else if (protocol < MIN_SUPPORTED_PROTOCOL) {
-            LOGGER.warn("[BBSTogether] Player " + player.getName().getString()
-                + " speaks protocol " + protocol + ", older than the supported " + MIN_SUPPORTED_PROTOCOL
-                + "; sync receipts are disabled for this player.");
-        }
-        PacketByteBuf limits = PacketByteBufs.create();
-        limits.writeInt(TogetherSettings.getAssetSyncMaxMb());
-        limits.writeInt(TogetherSettings.getCoopInviteSeconds());
-        /* Limits first: the hello packet can immediately trigger the manifest query on the
-         * client, and that query should already see the server's size ceiling. */
-        TogetherServerNetworking.send(player, CLIENT_SERVER_LIMITS, limits);
+        if (!buf.isReadable(20) || buf.readInt() != PROTOCOL_VERSION) return;
+        UUID session = buf.readUuid();
+        server.execute(() -> {
+            if (server.getPlayerManager().getPlayer(player.getUuid()) != player
+                || !TogetherServerNetworking.canSend(player, CLIENT_HELLO) || !TogetherWire.start(player, session)) return;
 
-        PacketByteBuf out = PacketByteBufs.create();
-        out.writeInt(PROTOCOL_VERSION);
-        out.writeInt(protocol);
-        TogetherServerNetworking.send(player, CLIENT_HELLO, out);
-    }
+            PacketByteBuf out = PacketByteBufs.create();
+            out.writeInt(PROTOCOL_VERSION);
+            out.writeUuid(session);
+            out.writeInt(TogetherSettings.getAssetSyncMaxMb());
+            TogetherServerNetworking.send(player, CLIENT_HELLO, out);
 
-    private static void handleAssetReport(MinecraftServer server, ServerPlayerEntity player, PacketByteBuf buf) {
-        UUID playerId = player.getUuid();
-        TogetherServerNetwork.crusherFor(player).receive(buf, (bytes, packetByteBuf) -> {
-            long reportId = packetByteBuf != null && packetByteBuf.isReadable(8) ? packetByteBuf.readLong() : 0L;
-            if (bytes == null) {
-                return;
-            }
-            /* Deserializing on the netty thread blocks every player's networking for the
-             * duration of the parse; hand it to the asset-io pool. */
-            ASSET_IO_EXECUTOR.execute(() -> {
-                HashMap<String, String> owned = null;
-                try {
-                    BaseType data = DataStorageUtils.readFromBytes((byte[])bytes);
-                    if (!data.isMap()) {
-                        return;
-                    }
-                    MapType report = data.asMap();
-                    owned = new HashMap<String, String>();
-                    for (String key : report.keys()) {
-                        owned.put(key, report.getString(key));
-                    }
-                }
-                catch (Exception e) {
-                    LOGGER.warn("[BBSTogether] Malformed asset report player=" + playerId);
-                    LOGGER.warn("e", e);
-                    return;
-                }
-                HashMap<String, String> snapshot = owned;
-                ServerPlayerEntity online = server.getPlayerManager().getPlayer(playerId);
-                if (online == null) {
-                    return;
-                }
-                server.execute(() -> playerOwnedAssets.put(playerId, snapshot));
-                TogetherServerNetwork.ackInventoryReport(server, online, reportId, 0, snapshot.size());
-            });
+            sendInitialFilmSync(server, player);
+            BehaviorLogManager.onPlayerJoin(player);
+            sendPermissions(server, player);
+            BbsOpManager.syncToPlayer(player);
+            AssetLockManager.syncToPlayer(player);
         });
     }
 
-    private static void handleAssetReportDelta(MinecraftServer server, ServerPlayerEntity player, PacketByteBuf buf) {
+    private static void handleAssetReport(MinecraftServer server, ServerPlayerEntity player, PacketByteBuf buf, boolean delta) {
+        UUID session = TogetherWire.session(player);
         UUID playerId = player.getUuid();
-        TogetherServerNetwork.crusherFor(player).receive(buf, (bytes, packetByteBuf) -> {
-            long reportId = packetByteBuf != null && packetByteBuf.isReadable(8) ? packetByteBuf.readLong() : 0L;
-            if (bytes == null) {
-                return;
-            }
+        crusherFor(player).receive(buf, (bytes, tail) -> {
+            if (bytes == null || !tail.isReadable(Long.BYTES)) return;
+            long reportId = tail.readLong();
             ASSET_IO_EXECUTOR.execute(() -> {
-                HashMap<String, String> updates;
-                ArrayList<String> removals;
+                if (!TogetherWire.active(player, session)) return;
+                Map<String, String> updates = new HashMap<>();
+                List<String> removals = new ArrayList<>();
                 try {
-                    BaseType data = DataStorageUtils.readFromBytes((byte[])bytes);
-                    if (!data.isMap()) {
-                        return;
-                    }
+                    BaseType data = DataStorageUtils.readFromBytes(bytes);
+                    if (data == null || !data.isMap()) return;
                     MapType report = data.asMap();
-                    updates = new HashMap<String, String>();
-                    removals = new ArrayList<String>();
-                    for (String key : report.keys()) {
-                        String sha1 = report.getString(key);
-                        if (sha1 == null || sha1.isEmpty()) {
-                            removals.add(key);
-                            continue;
-                        }
-                        updates.put(key, sha1);
+                    for (String path : report.keys()) {
+                        String hash = report.getString(path);
+                        if (hash.isEmpty()) removals.add(path);
+                        else updates.put(path, hash);
                     }
-                }
-                catch (Exception e) {
-                    LOGGER.warn("[BBSTogether] Malformed asset delta player=" + playerId);
-                    LOGGER.warn("e", e);
-                    return;
-                }
-                HashMap<String, String> u = updates;
-                ArrayList<String> r = removals;
-                ServerPlayerEntity online = server.getPlayerManager().getPlayer(playerId);
-                if (online == null) {
+                } catch (RuntimeException e) {
+                    LOGGER.warn("[BBSTogether] Malformed asset report from {}", playerId, e);
                     return;
                 }
                 server.execute(() -> {
-                    Map owned = playerOwnedAssets.computeIfAbsent(playerId, k -> new HashMap());
-                    owned.putAll(u);
-                    for (String key : r) {
-                        owned.remove(key);
+                    if (!TogetherWire.active(player, session)) return;
+                    if (delta) {
+                        Map<String, String> owned = playerOwnedAssets.computeIfAbsent(playerId, key -> new HashMap<>());
+                        owned.putAll(updates);
+                        removals.forEach(owned::remove);
+                    } else {
+                        playerOwnedAssets.put(playerId, updates);
                     }
+                    ackInventoryReport(player, reportId, 0, updates.size());
                 });
-                TogetherServerNetwork.ackInventoryReport(server, online, reportId, 0, u.size());
             });
         });
     }
 
     private static void handleFilmInventory(MinecraftServer server, ServerPlayerEntity player, PacketByteBuf buf) {
         UUID playerId = player.getUuid();
-        TogetherServerNetwork.crusherFor(player).receive(buf, (bytes, packetByteBuf) -> {
-            long reportId = packetByteBuf != null && packetByteBuf.isReadable(8) ? packetByteBuf.readLong() : 0L;
-            if (bytes == null) {
-                return;
-            }
+        UUID session = TogetherWire.session(player);
+        crusherFor(player).receive(buf, (bytes, tail) -> {
+            if (bytes == null || !tail.isReadable(Long.BYTES)) return;
+            long reportId = tail.readLong();
             ASSET_IO_EXECUTOR.execute(() -> {
-                ArrayList<Object[]> pending = new ArrayList<Object[]>();
+                if (!TogetherWire.active(player, session)) return;
+                record Update(String film, String branch, MapType data) {}
+                List<Update> pending = new ArrayList<>();
                 MapType inventory;
                 int filmCount;
                 try {
-                    BaseType data = DataStorageUtils.readFromBytes((byte[])bytes);
-                    if (!data.isMap()) {
+                    BaseType data = DataStorageUtils.readFromBytes(bytes);
+                    if (data == null || !data.isMap()) {
                         return;
                     }
                     inventory = data.asMap();
-                    Collection keys = BBSMod.getFilms().getKeys();
+                    var keys = BBSMod.getFilms().getKeys();
                     filmCount = keys.size();
-                    /* Do the whole scan (branch check, file stat, sha1, workingData) here on the
-                     * asset-io thread and collect what needs pushing; one server task per film
-                     * flooded the server thread when the library was large. */
-                    for (String filmId : new ArrayList<String>(keys)) {
+                    // Batch the comparison results so a large library costs one server task.
+                    for (String filmId : new ArrayList<>(keys)) {
+                        if (!TogetherWire.active(player, session)) return;
                         try {
                             String branch = FilmBranchStore.branchOf(filmId, playerId);
                             if (!FilmBranchStore.isDefault(filmId, branch)) {
@@ -1946,7 +1845,7 @@ public class TogetherServerNetwork {
                             if (filmData == null) {
                                 continue;
                             }
-                            pending.add(new Object[]{filmId, branch, filmData});
+                            pending.add(new Update(filmId, branch, filmData));
                         }
                         catch (Exception e) {
                             LOGGER.warn("[BBSTogether] Film inventory skipped film=" + filmId);
@@ -1954,20 +1853,16 @@ public class TogetherServerNetwork {
                     }
                 }
                 catch (Exception e) {
-                    LOGGER.warn("[BBSTogether] Malformed film inventory player=" + playerId);
-                    LOGGER.warn("e", e);
-                    return;
-                }
-                ServerPlayerEntity online = server.getPlayerManager().getPlayer(playerId);
-                if (online == null) {
+                    LOGGER.warn("[BBSTogether] Malformed film inventory from {}", playerId, e);
                     return;
                 }
                 server.execute(() -> {
-                    for (Object[] row : pending) {
-                        TogetherServerNetwork.broadcastFilmSavedToAll(server, online, (String)row[0], (String)row[1], (MapType)row[2]);
+                    if (!TogetherWire.active(player, session)) return;
+                    for (Update row : pending) {
+                        offerSavedFilm(server, player, row.film(), row.branch(), row.data());
                     }
+                    ackInventoryReport(player, reportId, 1, filmCount);
                 });
-                TogetherServerNetwork.ackInventoryReport(server, online, reportId, 1, filmCount);
             });
         });
     }
@@ -2004,7 +1899,7 @@ public class TogetherServerNetwork {
     /**
      * Compare-and-swap on the server-side mtime. The server stamps uploaded files with the
      * client's edit time, so this value acts as a per-file version token without a new
-     * persistent revision file. A zero token means an old client and keeps legacy semantics.
+     * persistent revision file. A zero token means the path was absent from the manifest.
      */
     private static boolean uploadBaseMatches(Path target, long baseMtime) {
         if (baseMtime <= 0L) {
@@ -2104,19 +1999,6 @@ public class TogetherServerNetwork {
         }
     }
 
-    public static void beginRecordingSession(Collection<ServerPlayerEntity> players) {
-        pendingStopPlayers.clear();
-        pendingReplayData.clear();
-        pendingFilmId = null;
-        masterPlayerUUID = null;
-        for (ServerPlayerEntity p : players) {
-            pendingStopPlayers.put(p.getUuid(), Boolean.TRUE);
-        }
-        if (!players.isEmpty()) {
-            masterPlayerUUID = players.iterator().next().getUuid();
-        }
-    }
-
     /** Refuse a film write for a player the film's lock does not allow; says why once. */
     private static boolean denyLockedFilm(MinecraftServer server, ServerPlayerEntity player, String filmId) {
         if (AssetLockManager.canEdit(player.getUuid(), AssetLockType.FILM, filmId)) {
@@ -2134,6 +2016,7 @@ public class TogetherServerNetwork {
             String filmId = packetByteBuf.readString();
             String sentBranch = packetByteBuf.isReadable() ? packetByteBuf.readString(80) : "";
             int replayIndex = packetByteBuf.readInt();
+            UUID session = TogetherWire.session(player);
             UUID playerId = player.getUuid();
             FILM_IO_EXECUTOR.execute(() -> {
                 BaseType replayData;
@@ -2145,14 +2028,12 @@ public class TogetherServerNetwork {
                     LOGGER.warn("e", e);
                     return;
                 }
-                if (!replayData.isMap()) {
+                if (replayData == null || !replayData.isMap()) {
                     return;
                 }
                 server.execute(() -> {
                     ServerPlayerEntity online = server.getPlayerManager().getPlayer(playerId);
-                    if (online == null) {
-                        return;
-                    }
+                    if (online != player || !TogetherWire.active(player, session)) return;
                     String branch = TogetherServerNetwork.playerBranch(filmId, online);
                     if (!sentBranch.isEmpty() && !sentBranch.equals(branch)) {
                         return;
@@ -2165,95 +2046,27 @@ public class TogetherServerNetwork {
                     }
                     ReplayMerge.mergeRecordingFinished(filmId, replayIndex, replayData, server, branch);
                     recordingPlayers.remove(playerId);
-                    pendingStopPlayers.remove(playerId);
-                    if (pendingStopPlayers.isEmpty()) {
-                        pendingReplayData.clear();
-                        pendingFilmId = null;
-                        masterPlayerUUID = null;
-                    }
                 });
             });
         });
     }
 
-    private static void handleMasterRecordingDone(MinecraftServer server, ServerPlayerEntity player, PacketByteBuf buf) {
-        if (!BbsOpManager.isAllowed(player, BbsOpDomain.FILM)) {
-            return;
-        }
-        TogetherServerNetwork.crusherFor(player).receive(buf, (bytes, packetByteBuf) -> {
-            String filmId = packetByteBuf.readString();
-            String sentBranch = packetByteBuf.isReadable() ? packetByteBuf.readString(80) : "";
-            UUID playerId = player.getUuid();
-            boolean canManage = BbsOpManager.canManage(player);
-            FILM_IO_EXECUTOR.execute(() -> {
-                BaseType incoming;
-                try {
-                    incoming = DataStorageUtils.readFromBytes((byte[])bytes);
-                }
-                catch (Exception e) {
-                    LOGGER.warn("[BBSTogether] Malformed master recording player=" + playerId + " film=" + filmId);
-                    LOGGER.warn("e", e);
-                    return;
-                }
-                if (!incoming.isMap()) {
-                    return;
-                }
-                String branch = TogetherServerNetwork.playerBranch(filmId, playerId);
-                if (!sentBranch.isEmpty() && !sentBranch.equals(branch)) {
-                    return;
-                }
-                String key = TogetherServerNetwork.branchKey(filmId, branch);
-                MapType merged;
-                synchronized (filmMergeLocks.computeIfAbsent(key, k -> new Object())) {
-                    Film stored = FilmBranchStore.working(filmId, branch);
-                    Film incomingFilm = new Film();
-                    incomingFilm.fromData((BaseType)incoming.asMap());
-                    TogetherServerNetwork.mergeFilms(stored, incomingFilm, playerId, canManage);
-                    merged = (MapType)stored.toData();
-                    TogetherServerNetwork.saveBranchNow(filmId, branch, merged);
-                    lastSavedFilmSnapshots.put(key, merged);
-                }
-                MapType finalMerged = merged;
-                server.execute(() -> {
-                    ServerPlayerEntity online = server.getPlayerManager().getPlayer(playerId);
-                    if (online == null) {
-                        return;
-                    }
-                    if (TogetherServerNetwork.denyLockedFilm(server, online, filmId)) {
-                        return;
-                    }
-                    TogetherServerNetwork.broadcastFilmSaved(server, filmId, branch, finalMerged);
-                });
-            });
-        });
-    }
-
-    public static void broadcastFilmSavedToAll(MinecraftServer server, ServerPlayerEntity recipient, String filmId, String branch, MapType filmData) {
-        TogetherServerNetwork.crusherFor(recipient).sendGuarded((PlayerEntity)recipient, CLIENT_FILM_SAVED_SYNC, (BaseType)filmData, outBuf -> {
-            outBuf.writeString(filmId);
-            outBuf.writeString("[Server]");
-            outBuf.writeString(branch == null ? "" : branch);
-        });
+    public static void offerSavedFilm(MinecraftServer server, ServerPlayerEntity recipient, String filmId, String branch, MapType filmData) {
+        FilmTransferServer.offer(server, recipient, FilmTransferOffer.Purpose.SAVE, filmId, branch, "", null, filmData,
+            () -> branch.equals(playerBranch(filmId, recipient)), () -> {});
     }
 
     public static void broadcastFilmSaved(MinecraftServer server, String filmId, String branch, MapType filmData) {
         boolean defaultBranch = FilmBranchStore.isDefault(filmId, branch);
-        ArrayList<ServerPlayerEntity> others = new ArrayList<ServerPlayerEntity>();
         for (ServerPlayerEntity recipient : server.getPlayerManager().getPlayerList()) {
-            boolean interested;
             String editing = playerEditingFilm.get(recipient.getUuid());
             String screen = playerInFilmScreen.get(recipient.getUuid());
-            boolean bl = interested = filmId.equals(editing) || filmId.equals(screen);
-            if (interested && TogetherServerNetwork.playerBranch(filmId, recipient).equals(branch)) {
-                TogetherServerNetwork.broadcastFilmSavedToAll(server, recipient, filmId, branch, filmData);
-                continue;
-            }
-            if (interested) continue;
-            others.add(recipient);
-        }
-        if (defaultBranch) {
-            for (ServerPlayerEntity recipient : others) {
-                TogetherServerNetworking.send((ServerPlayerEntity)recipient, (Identifier)CLIENT_FILM_LIST_CHANGED, (PacketByteBuf)PacketByteBufs.create());
+            if (filmId.equals(editing) || filmId.equals(screen)) {
+                if (branch.equals(playerBranch(filmId, recipient))) {
+                    offerSavedFilm(server, recipient, filmId, branch, filmData);
+                }
+            } else if (defaultBranch) {
+                TogetherServerNetworking.send(recipient, CLIENT_FILM_LIST_CHANGED, PacketByteBufs.create());
             }
         }
     }
@@ -2266,75 +2079,58 @@ public class TogetherServerNetwork {
             if (bytes == null) {
                 return;
             }
-            String filmId = packetByteBuf.readString();
-            String sentBranch = packetByteBuf.isReadable() ? packetByteBuf.readString(80) : "";
-            /* True when the save button asked for a commit on the player's current branch head;
-             * duplication and recorded keyframe syncs keep it false, older clients omit it. */
+            String filmId;
+            String sentBranch;
+            boolean commitOnSave;
+            try {
+                filmId = packetByteBuf.readString();
+                sentBranch = packetByteBuf.readString(FilmCommit.MAX_BRANCH * 2);
+                commitOnSave = packetByteBuf.readBoolean();
+                if (filmId.isEmpty() || packetByteBuf.isReadable()) return;
+            } catch (RuntimeException e) {
+                LOGGER.warn("Invalid film save header from {}", player.getUuid(), e);
+                return;
+            }
             UUID playerId = player.getUuid();
             boolean canManage = BbsOpManager.canManage(player);
-            boolean commitOnSave = packetByteBuf.isReadable() && packetByteBuf.readBoolean();
-            /* Parse, merge and persist on the film-io thread: a whole-film deserialize plus a
-             * disk write on the server thread froze every player for the save duration. */
+            UUID session = TogetherWire.session(player);
             FILM_IO_EXECUTOR.execute(() -> {
-                BaseType incoming;
+                if (!TogetherWire.active(player, session)) return;
+                Film incomingFilm = new Film();
                 try {
-                    incoming = DataStorageUtils.readFromBytes((byte[])bytes);
-                }
-                catch (Exception e) {
-                    LOGGER.warn("[BBSTogether] Malformed film save player=" + playerId + " film=" + filmId);
-                    LOGGER.warn("e", e);
+                    BaseType incoming = DataStorageUtils.readFromBytes(bytes);
+                    if (incoming == null || !incoming.isMap()) return;
+                    incomingFilm.fromData(incoming);
+                } catch (RuntimeException e) {
+                    LOGGER.warn("Invalid save for film {} from {}", filmId, playerId, e);
                     return;
                 }
-                if (!incoming.isMap()) {
-                    return;
-                }
-                if (deletedFilmIds.contains(filmId)) {
-                    return;
-                }
+                if (!TogetherWire.active(player, session)) return;
                 String branch = TogetherServerNetwork.playerBranch(filmId, playerId);
                 if (!sentBranch.isEmpty() && !sentBranch.equals(branch)) {
                     LOGGER.warn("[BBSTogether] Drop save from stale branch player=" + playerId + " film=" + filmId + " sent=" + sentBranch + " current=" + branch);
                     return;
                 }
-                if (CoopSessionManager.isFilmLockedForEditing(filmId, branch)) {
-                    return;
-                }
+                if (!FilmWriteGuard.canWrite(player, filmId, branch)) return;
                 String key = TogetherServerNetwork.branchKey(filmId, branch);
-                MapType merged;
-                ArrayList<String> changedClips;
-                MapType before;
-                int incomingReplays;
-                /* Serialize per film+branch so two concurrent saves cannot interleave their
-                 * read-merge-write and lose one side. */
-                synchronized (filmMergeLocks.computeIfAbsent(key, k -> new Object())) {
-                    Film stored = FilmBranchStore.working(filmId, branch);
-                    Film incomingFilm = new Film();
-                    incomingFilm.fromData((BaseType)incoming.asMap());
-                    incomingReplays = incomingFilm.replays.getList().size();
-                    MapType cached = lastSavedFilmSnapshots.get(key);
-                    before = cached != null ? cached : (MapType)stored.toData();
-                    TogetherServerNetwork.mergeFilms(stored, incomingFilm, playerId, canManage);
-                    merged = (MapType)stored.toData();
-                    changedClips = TogetherServerNetwork.collectChangedClips(before, merged);
-                    TogetherServerNetwork.saveBranchNow(filmId, branch, merged);
-                    lastSavedFilmSnapshots.put(key, merged);
-                }
-                ArrayList<String> clips = changedClips;
-                MapType finalMerged = merged;
-                MapType finalBefore = before;
-                int finalIncoming = incomingReplays;
-                /* Publish only after the bytes are on disk: a viewer must never see a state the
-                 * server has not stored. */
+                Film stored = FilmBranchStore.working(filmId, branch);
+                MapType cached = lastSavedFilmSnapshots.get(key);
+                MapType before = cached != null ? cached : stored.toData().asMap();
+                mergeFilms(stored, incomingFilm, canManage);
+                MapType merged = stored.toData().asMap();
+                List<String> clips = collectChangedClips(before, merged);
+                int replayCount = stored.replays.getList().size();
+                saveBranchNow(filmId, branch, merged);
+                lastSavedFilmSnapshots.put(key, merged);
+
                 server.execute(() -> {
                     ServerPlayerEntity online = server.getPlayerManager().getPlayer(playerId);
-                    if (online == null) {
-                        return;
-                    }
+                    if (online != player || !TogetherWire.active(player, session)) return;
                     if (TogetherServerNetwork.denyLockedFilm(server, online, filmId)) {
                         return;
                     }
-                    if (TogetherServerNetwork.mergedFilmReplays(finalMerged) == 0) {
-                        LOGGER.warn("[BBSTogether] Saved film=" + filmId + " branch=" + branch + " with no replays (incoming=" + finalIncoming + ") player=" + playerId);
+                    if (replayCount == 0 && !incomingFilm.replays.getList().isEmpty()) {
+                        LOGGER.warn("Saved film {} on {} without its incoming replays from {}", filmId, branch, playerId);
                     }
                     playerEditingFilm.put(playerId, filmId);
                     AtomicBoolean pending = filmSaveDirty.get(key);
@@ -2346,14 +2142,14 @@ public class TogetherServerNetwork {
                         pendingTask.cancel(false);
                     }
                     filmSaveFirstDirty.remove(key);
-                    if (!BaseType.equals((BaseType)finalBefore, (BaseType)finalMerged)) {
-                        BehaviorLogManager.record(online, BehaviorType.EDIT.id, 1, filmId, clips, Map.of("replays", String.valueOf(TogetherServerNetwork.mergedFilmReplays(finalMerged)), "branch", branch));
+                    if (!BaseType.equals(before, merged)) {
+                        BehaviorLogManager.record(online, BehaviorType.EDIT.id, 1, filmId, clips, Map.of("replays", String.valueOf(replayCount), "branch", branch));
                     }
-                    TogetherServerNetwork.broadcastFilmSaved(server, filmId, branch, finalMerged);
+                    broadcastFilmSaved(server, filmId, branch, merged);
                     TogetherServerNetwork.broadcastFilmSelections(server);
                     TogetherServerNetwork.broadcastReplaySelections(server, filmId);
                     if (commitOnSave) {
-                        TogetherServerNetwork.commitAfterSave(server, online, filmId, branch, finalMerged);
+                        commitAfterSave(server, online, filmId, branch, merged);
                     }
                 });
             });
@@ -2399,10 +2195,8 @@ public class TogetherServerNetwork {
             if (diff == null) {
                 return;
             }
-            TogetherServerNetwork.crusherFor(player).sendGuarded((PlayerEntity)player, CLIENT_COMMIT_DIFF, (BaseType)diff, outBuf -> {
-                outBuf.writeString(filmId);
-                outBuf.writeString(commitId);
-            });
+            FilmTransferServer.offer(server, player, FilmTransferOffer.Purpose.COMMIT_DIFF, filmId,
+                playerBranch(filmId, player), commitId, null, diff, () -> true, () -> {});
         });
     }
 
@@ -2414,14 +2208,12 @@ public class TogetherServerNetwork {
             String branch = TogetherServerNetwork.playerBranch(filmId, player);
             String head = store == null ? "" : store.branchHead(branch);
             String headValue = head == null ? "" : head;
-            MapType mapType = data = store == null || headValue.isEmpty() ? new MapType() : FilmCommitStore.snapshot(store, headValue);
+            data = store == null || headValue.isEmpty() ? new MapType() : FilmCommitStore.snapshot(store, headValue);
             if (data == null) {
                 data = new MapType();
             }
-            TogetherServerNetwork.crusherFor(player).sendGuarded((PlayerEntity)player, CLIENT_COMMIT_HEAD, (BaseType)data, outBuf -> {
-                outBuf.writeString(filmId);
-                outBuf.writeString(headValue);
-            });
+            FilmTransferServer.offer(server, player, FilmTransferOffer.Purpose.COMMIT_HEAD, filmId, branch,
+                headValue, null, data, () -> branch.equals(playerBranch(filmId, player)), () -> {});
         });
     }
 
@@ -2672,7 +2464,6 @@ public class TogetherServerNetwork {
                     if (online == null) {
                         return;
                     }
-                    MapType data;
                     if (deletedFilmIds.contains(filmId)) {
                         TogetherServerNetwork.rejectCommit(online, 1);
                         return;
@@ -2687,13 +2478,10 @@ public class TogetherServerNetwork {
                     if (TogetherServerNetwork.denyLockedFilm(server, online, filmId)) {
                         return;
                     }
-                    MapType mapType = data = payload != null ? payload : FilmBranchStore.workingData(filmId, branch);
+                    MapType data = payload != null ? payload : FilmBranchStore.workingData(filmId, branch);
                     if (data == null) {
                         TogetherServerNetwork.rejectCommit(online, 1);
                         return;
-                    }
-                    if (TogetherServerNetwork.mergedFilmReplays(data) == 0) {
-                        LOGGER.warn("[BBSTogether] Committing film=" + filmId + " branch=" + branch + " with no replays (from " + (payload != null ? "client payload" : "server working copy") + ") player=" + playerId);
                     }
                     FilmCommit commit = FilmCommitStore.commit(filmId, data, playerId.toString(), PlayerCompat.name(online.getGameProfile()), System.currentTimeMillis(), message, branch);
                     if (commit == null) {
@@ -2748,63 +2536,85 @@ public class TogetherServerNetwork {
     }
 
     private static void handleBranchCheckout(MinecraftServer server, ServerPlayerEntity player, PacketByteBuf buf) {
-        if (!BbsOpManager.isAllowed(player, BbsOpDomain.FILM)) {
-            return;
-        }
+        UUID session = TogetherWire.session(player);
         String filmId = buf.readString();
         String branch = buf.readString(80);
+        UUID request = buf.readUuid();
         server.execute(() -> {
+            if (!TogetherWire.active(player, session)) return;
+            if (!BbsOpManager.isAllowed(player, BbsOpDomain.FILM)) {
+                FilmTransferServer.cancel(player, request, true);
+                return;
+            }
             LOGGER.warn("[BBSTogether] Branch checkout request player=" + PlayerCompat.name(player.getGameProfile()) + " film=" + filmId + " branch=" + branch);
             if (CoopSessionManager.isPlayerInSession(player.getUuid())) {
                 TogetherServerNetwork.branchCheckoutMessage(player, branch, "bbs_together.branch.reason.coop", false);
+                FilmTransferServer.cancel(player, request, true);
                 return;
             }
             FilmCommitStore.Store store = FilmCommitStore.get(filmId);
             if (store == null || !store.branches.containsKey(branch) && !branch.equals(FilmBranchStore.defaultBranch(filmId))) {
                 TogetherServerNetwork.branchCheckoutMessage(player, branch, "bbs_together.branch.reason.missing", false);
+                FilmTransferServer.cancel(player, request, true);
                 return;
             }
             if (CoopSessionManager.isFilmLockedForEditing(filmId, branch)) {
                 TogetherServerNetwork.branchCheckoutMessage(player, branch, "bbs_together.branch.reason.busy", false);
+                FilmTransferServer.cancel(player, request, true);
                 return;
             }
             if (TogetherServerNetwork.denyLockedFilm(server, player, filmId)) {
                 TogetherServerNetwork.branchCheckoutMessage(player, branch, "bbs_together.branch.reason.locked", false);
+                FilmTransferServer.cancel(player, request, true);
                 return;
             }
-            if (!FilmBranchStore.setBranch(filmId, player.getUuid(), branch)) {
-                TogetherServerNetwork.branchCheckoutMessage(player, branch, "bbs_together.branch.reason.save_failed", false);
-                return;
-            }
-            String actual = FilmBranchStore.branchOf(filmId, player.getUuid());
-            if (!branch.equals(actual)) {
-                TogetherServerNetwork.branchCheckoutMessage(player, branch, "bbs_together.branch.reason.not_applied", false, actual);
-                return;
-            }
-            playerEditingFilm.put(player.getUuid(), filmId);
-            ClipLockGuard.forgetPlayer(server, player.getUuid());
-            TogetherServerNetwork.branchCheckoutMessage(player, branch, "", true);
-            LinkedHashMap<UUID, Integer> linkedHashMap = playerReplaySelections;
-            synchronized (linkedHashMap) {
-                playerReplaySelections.remove(player.getUuid());
-            }
-            playerFormLocks.remove(player.getUuid());
-            playerCursors.remove(player.getUuid());
-            BehaviorLogManager.record(player, BehaviorType.EDIT.id, 1, filmId, new ArrayList<String>(), Map.of("branch", branch));
-            TogetherServerNetwork.sendFilmBranchState(server, player, filmId);
-            TogetherServerNetwork.broadcastFilmSelections(server);
-            TogetherServerNetwork.broadcastReplaySelections(server, filmId);
-            TogetherServerNetwork.broadcastReplayFormLocks(server, filmId);
-            TogetherServerNetwork.together_broadcastCursorSnapshot(server, filmId);
-            TogetherServerNetwork.broadcastPlayerCommitPositions(server, filmId);
+            String previous = playerBranch(filmId, player);
+            MapType data = FilmBranchStore.workingData(filmId, branch);
+            FilmTransferServer.offer(server, player, FilmTransferOffer.Purpose.CHECKOUT, filmId, branch,
+                java.util.Objects.toString(store.branchHead(branch), ""), request, data,
+                () -> BbsOpManager.isAllowed(player, BbsOpDomain.FILM)
+                    && previous.equals(playerBranch(filmId, player))
+                    && !CoopSessionManager.isPlayerInSession(player.getUuid())
+                    && !CoopSessionManager.isFilmLockedForEditing(filmId, branch)
+                    && !denyLockedFilm(server, player, filmId),
+                () -> applyBranchCheckout(player, filmId, branch),
+                () -> finishBranchCheckout(server, player, filmId, branch));
         });
     }
 
-    /*
-     * WARNING - Removed try catching itself - possible behaviour change.
-     */
+    private static boolean applyBranchCheckout(ServerPlayerEntity player, String filmId, String branch) {
+        if (!FilmBranchStore.setBranch(filmId, player.getUuid(), branch)) {
+            branchCheckoutMessage(player, branch, "bbs_together.branch.reason.save_failed", false);
+            return false;
+        }
+        String actual = FilmBranchStore.branchOf(filmId, player.getUuid());
+        if (!branch.equals(actual)) {
+            branchCheckoutMessage(player, branch, "bbs_together.branch.reason.not_applied", false, actual);
+            return false;
+        }
+        return true;
+    }
+
+    private static void finishBranchCheckout(MinecraftServer server, ServerPlayerEntity player, String filmId, String branch) {
+        playerEditingFilm.put(player.getUuid(), filmId);
+        ClipLockGuard.forgetPlayer(server, player.getUuid());
+        branchCheckoutMessage(player, branch, "", true);
+        synchronized (playerReplaySelections) {
+            playerReplaySelections.remove(player.getUuid());
+        }
+        playerFormLocks.remove(player.getUuid());
+        playerCursors.remove(player.getUuid());
+        BehaviorLogManager.record(player, BehaviorType.EDIT.id, 1, filmId, new ArrayList<String>(), Map.of("branch", branch));
+        markBranchStateDelivered(player, filmId, branch);
+        sendFilmBranchMeta(server, player, filmId, branch);
+        broadcastFilmSelections(server);
+        broadcastReplaySelections(server, filmId);
+        broadcastReplayFormLocks(server, filmId);
+        together_broadcastCursorSnapshot(server, filmId);
+        broadcastPlayerCommitPositions(server, filmId);
+    }
+
     public static boolean prepareCoopBranchSwitch(MinecraftServer server, ServerPlayerEntity player, String filmId, String targetBranch, MapType incomingData, String sentBranch) {
-        MapType data;
         if (filmId == null || filmId.isEmpty() || targetBranch == null || targetBranch.isEmpty()) {
             return false;
         }
@@ -2820,7 +2630,7 @@ public class TogetherServerNetwork {
             LOGGER.warn("[BBSTogether] Coop branch switch refused (locked) player=" + PlayerCompat.name(player.getGameProfile()) + " film=" + filmId + " branch=" + current);
             return false;
         }
-        MapType mapType = data = incomingData != null ? incomingData : FilmBranchStore.workingData(filmId, current);
+        MapType data = incomingData != null ? incomingData : FilmBranchStore.workingData(filmId, current);
         if (data == null) {
             LOGGER.warn("[BBSTogether] Coop branch switch refused (no working data) player=" + PlayerCompat.name(player.getGameProfile()) + " film=" + filmId + " branch=" + current);
             return false;
@@ -2839,13 +2649,12 @@ public class TogetherServerNetwork {
             return false;
         }
         playerEditingFilm.put(player.getUuid(), filmId);
-        LinkedHashMap<UUID, Integer> linkedHashMap = playerReplaySelections;
-        synchronized (linkedHashMap) {
+        synchronized (playerReplaySelections) {
             playerReplaySelections.remove(player.getUuid());
         }
         playerFormLocks.remove(player.getUuid());
         playerCursors.remove(player.getUuid());
-        TogetherServerNetwork.sendFilmBranchState(server, player, filmId);
+        sendFilmBranchMeta(server, player, filmId, targetBranch);
         TogetherServerNetwork.broadcastFilmSelections(server);
         TogetherServerNetwork.broadcastReplaySelections(server, filmId);
         TogetherServerNetwork.broadcastReplayFormLocks(server, filmId);
@@ -2912,15 +2721,6 @@ public class TogetherServerNetwork {
         PacketByteBuf outBuf = PacketByteBufs.create();
         outBuf.writeByte(reason);
         TogetherServerNetworking.send((ServerPlayerEntity)player, (Identifier)CLIENT_COMMIT_REJECTED, (PacketByteBuf)outBuf);
-    }
-
-    private static int mergedFilmReplays(MapType filmData) {
-        try {
-            return filmData.getList("replays").size();
-        }
-        catch (Exception e) {
-            return 0;
-        }
     }
 
     private static ArrayList<String> collectChangedClips(MapType before, MapType merged) {
@@ -2996,12 +2796,8 @@ public class TogetherServerNetwork {
         }
     }
 
-    /*
-     * WARNING - Removed try catching itself - possible behaviour change.
-     */
     private static void queueUploadBehavior(ServerPlayerEntity player, String modelId, long bytes) {
-        Map<UUID, Map<String, PendingUpload>> map = pendingUploadAggregates;
-        synchronized (map) {
+        synchronized (pendingUploadAggregates) {
             Map<String, PendingUpload> byModel = pendingUploadAggregates.computeIfAbsent(player.getUuid(), k -> new HashMap<>());
             PendingUpload pending = byModel.computeIfAbsent(modelId, k -> new PendingUpload());
             ++pending.files;
@@ -3010,16 +2806,12 @@ public class TogetherServerNetwork {
         }
     }
 
-    /*
-     * WARNING - Removed try catching itself - possible behaviour change.
-     */
     private static void flushUploadAggregates(ServerPlayerEntity player, boolean forceAll) {
         UUID id = player.getUuid();
         long now = System.currentTimeMillis();
         ArrayList<String> flushedModels = new ArrayList<String>();
         ArrayList<PendingUpload> flushedData = new ArrayList<PendingUpload>();
-        Map<UUID, Map<String, PendingUpload>> map = pendingUploadAggregates;
-        synchronized (map) {
+        synchronized (pendingUploadAggregates) {
             Map<String, PendingUpload> models = pendingUploadAggregates.get(id);
             if (models == null) {
                 return;
@@ -3477,7 +3269,6 @@ public class TogetherServerNetwork {
                 BBSMod.getFilms().delete(filmId);
             }
             catch (Exception exception) {
-                // empty catch block
             }
             FilmCommitStore.deleteFilm(filmId);
             FilmBranchStore.forgetFilm(filmId);
@@ -3504,7 +3295,6 @@ public class TogetherServerNetwork {
                 BBSMod.getFilms().rename(oldId, newId);
             }
             catch (Exception exception) {
-                // empty catch block
             }
             AssetLockManager.rename(AssetLockType.FILM, oldId, newId);
             FilmCommitStore.renameFilm(oldId, newId);
@@ -3678,12 +3468,11 @@ public class TogetherServerNetwork {
         }
     }
 
-    private static void mergeFilms(Film stored, Film incoming, UUID playerId, boolean canManageLocks) {
-        List storedReplays = stored.replays.getList();
-        List incomingReplays = incoming.replays.getList();
+    private static void mergeFilms(Film stored, Film incoming, boolean canManageLocks) {
+        List<Replay> storedReplays = stored.replays.getList();
+        List<Replay> incomingReplays = incoming.replays.getList();
         for (int i = 0; i < incomingReplays.size(); ++i) {
-            KeyframeChannel storedCh;
-            Replay incomingReplay = (Replay)incomingReplays.get(i);
+            Replay incomingReplay = incomingReplays.get(i);
             if (i >= storedReplays.size()) {
                 /* A full save must not carry lock records into a replay the saver just created. */
                 if (!canManageLocks) {
@@ -3692,20 +3481,19 @@ public class TogetherServerNetwork {
                 stored.replays.add(incomingReplay);
                 continue;
             }
-            Replay storedReplay = (Replay)storedReplays.get(i);
-            for (KeyframeChannel keyframeChannel : incomingReplay.keyframes.getChannels()) {
+            Replay storedReplay = storedReplays.get(i);
+            for (KeyframeChannel<?> keyframeChannel : incomingReplay.keyframes.getChannels()) {
                 BaseValue storedVal = storedReplay.keyframes.get(keyframeChannel.getId());
-                if (!(storedVal instanceof KeyframeChannel)) continue;
-                storedCh = (KeyframeChannel)storedVal;
+                if (!(storedVal instanceof KeyframeChannel<?> storedCh)) continue;
                 if (KeyframeLockData.locksChannel(storedReplay, storedCh.getId())) continue;
                 if (keyframeChannel.getKeyframes().size() <= storedCh.getKeyframes().size()) continue;
                 storedCh.fromData(keyframeChannel.toData());
             }
-            for (Map.Entry entry : incomingReplay.properties.tracks.entrySet()) {
-                KeyframeChannel inCh = (KeyframeChannel)entry.getValue();
-                storedCh = storedReplay.properties.get((TrackId)entry.getKey());
+            for (var entry : incomingReplay.properties.tracks.entrySet()) {
+                KeyframeChannel<?> inCh = entry.getValue();
+                KeyframeChannel<?> storedCh = storedReplay.properties.get(entry.getKey());
                 if (storedCh == null) {
-                    storedReplay.properties.put((TrackId)entry.getKey(), inCh);
+                    storedReplay.properties.put(entry.getKey(), inCh);
                     continue;
                 }
                 if (KeyframeLockData.locksChannel(storedReplay, storedCh.getId())) continue;
@@ -3804,34 +3592,40 @@ public class TogetherServerNetwork {
             return;
         }
         TogetherServerNetwork.crusherFor(player).receive(buf, (bytes, packetByteBuf) -> {
-            if (bytes == null) {
+            if (bytes == null || bytes.length == 0) {
                 return;
             }
-            String filmId = packetByteBuf.readString();
-            int pathSize = packetByteBuf.readInt();
-            ArrayList<String> path = new ArrayList<String>();
-            for (int i = 0; i < pathSize; ++i) {
-                path.add(packetByteBuf.readString());
+            FilmSyncMetadata metadata;
+            try {
+                metadata = FilmSyncMetadata.readFromClient(packetByteBuf);
             }
-            String sentBranch = packetByteBuf.isReadable() ? packetByteBuf.readString(80) : "";
-            UUID playerId = player.getUuid();
-            /* Real-time edit deltas arrive far more often than saves; parsing them on the netty
-             * thread would stall networking for every edit keystroke. */
-            ASSET_IO_EXECUTOR.execute(() -> {
+            catch (RuntimeException e) {
+                LOGGER.warn("[BBSTogether] Dropping invalid film edit metadata from {}: {}", player.getUuid(), e.getMessage());
+                return;
+            }
+            UUID session = TogetherWire.session(player);
+            FILM_IO_EXECUTOR.execute(() -> {
+                if (!TogetherWire.active(player, session)) return;
                 BaseType payload;
                 try {
-                    payload = DataStorageUtils.readFromBytes((byte[])bytes);
+                    payload = DataStorageUtils.readFromBytes(bytes);
                 }
                 catch (Exception e) {
-                    LOGGER.warn("[BBSTogether] Malformed film delta film=" + filmId + ": " + e);
+                    LOGGER.warn("[BBSTogether] Malformed film delta film=" + metadata.filmId() + ": " + e);
                     return;
                 }
-                server.execute(() -> TogetherServerNetwork.applyFilmDataSync(server, playerId, (byte[])bytes, filmId, path, sentBranch, payload));
+                if (payload != null) {
+                    server.execute(() -> {
+                        if (TogetherWire.active(player, session)) {
+                            applyFilmDataSync(server, player.getUuid(), bytes, metadata.filmId(), metadata.path(), metadata.branch(), payload);
+                        }
+                    });
+                }
             });
         });
     }
 
-    private static void applyFilmDataSync(MinecraftServer server, UUID playerId, byte[] bytes, String filmId, ArrayList<String> path, String sentBranch, BaseType payload) {
+    private static void applyFilmDataSync(MinecraftServer server, UUID playerId, byte[] bytes, String filmId, List<String> path, String sentBranch, BaseType payload) {
         ServerPlayerEntity player = server.getPlayerManager().getPlayer(playerId);
         if (player == null) {
             return;
@@ -3869,17 +3663,11 @@ public class TogetherServerNetwork {
             return;
         }
         playerEditingFilm.put(playerId, filmId);
+        FilmSyncMetadata metadata = new FilmSyncMetadata(filmId, branch, path);
         for (Map.Entry<UUID, String> entry : playerEditingFilm.entrySet()) {
             ServerPlayerEntity other;
             if (!entry.getValue().equals(filmId) || (entry.getKey().equals(playerId) && !echoAutomaticLock) || (other = server.getPlayerManager().getPlayer(entry.getKey())) == null || !TogetherServerNetwork.playerBranch(filmId, other).equals(branch)) continue;
-            TogetherServerNetwork.crusherFor(other).sendGuarded((PlayerEntity)other, CLIENT_FILM_DATA_SYNC, bytes, outBuf -> {
-                outBuf.writeString(filmId);
-                outBuf.writeString(branch);
-                outBuf.writeInt(path.size());
-                for (String s : path) {
-                    outBuf.writeString(s);
-                }
-            });
+            TogetherServerNetwork.crusherFor(other).sendGuarded(other, CLIENT_FILM_DATA_SYNC, bytes, metadata::writeToClient);
         }
         if (payload != null && TogetherServerNetwork.isServerTracked(path) && (film = FilmBranchStore.working(filmId, branch)) != null) {
             lastSavedFilmSnapshots.computeIfAbsent(TogetherServerNetwork.branchKey(filmId, branch), k -> (MapType)film.toData());
@@ -3894,7 +3682,7 @@ public class TogetherServerNetwork {
                     }
                 }
                 catch (Exception e) {
-                    LOGGER.warn("e", e);
+                    LOGGER.warn("Failed to apply edit to film {} on {} at {}", filmId, branch, path, e);
                 }
             }
             TogetherServerNetwork.scheduleFilmSave(server, filmId, branch);
@@ -3924,15 +3712,8 @@ public class TogetherServerNetwork {
             return;
         }
         byte[] data = DataStorageUtils.writeToBytes(target.toData());
-        List<String> packetPath = new ArrayList<String>(responsePath);
-        TogetherServerNetwork.crusherFor(player).sendGuarded((PlayerEntity)player, CLIENT_FILM_DATA_SYNC, data, outBuf -> {
-            outBuf.writeString(filmId);
-            outBuf.writeString(branch);
-            outBuf.writeInt(packetPath.size());
-            for (String segment : packetPath) {
-                outBuf.writeString(segment);
-            }
-        });
+        FilmSyncMetadata metadata = new FilmSyncMetadata(filmId, branch, responsePath);
+        TogetherServerNetwork.crusherFor(player).sendGuarded(player, CLIENT_FILM_DATA_SYNC, data, metadata::writeToClient);
     }
 
     /**
@@ -3990,7 +3771,7 @@ public class TogetherServerNetwork {
                 int expectedLen = data.readInt();
                 byte[] expected = new byte[expectedLen];
                 data.readBytes(expected);
-                changes.add(new UndoChange(path, change, expected));
+                changes.add(new UndoChange(FilmSyncMetadata.relativePath(filmId, path), change, expected));
             }
             String sentBranch = data.isReadable() ? data.readString(80) : "";
             data.release();
@@ -4076,17 +3857,11 @@ public class TogetherServerNetwork {
                  * rollback; relay it like an ordinary untracked data sync. */
                 LOGGER.warn("[BBSTogether] Undo change relayed without mirroring, unresolvable path: " + String.join(".", c.path));
             }
+            FilmSyncMetadata metadata = new FilmSyncMetadata(filmId, branch, c.path);
             for (Map.Entry<UUID, String> entry : playerEditingFilm.entrySet()) {
                 ServerPlayerEntity other;
                 if (!entry.getValue().equals(filmId) || entry.getKey().equals(player.getUuid()) || (other = server.getPlayerManager().getPlayer(entry.getKey())) == null || !TogetherServerNetwork.playerBranch(filmId, other).equals(branch)) continue;
-                TogetherServerNetwork.crusherFor(other).sendGuarded((PlayerEntity)other, CLIENT_FILM_DATA_SYNC, c.data, outBuf -> {
-                    outBuf.writeString(filmId);
-                    outBuf.writeString(branch);
-                    outBuf.writeInt(c.path.size());
-                    for (String s : c.path) {
-                        outBuf.writeString(s);
-                    }
-                });
+                TogetherServerNetwork.crusherFor(other).sendGuarded(other, CLIENT_FILM_DATA_SYNC, c.data, metadata::writeToClient);
             }
             if (!tracked || target == null) {
                 continue;
@@ -4234,19 +4009,22 @@ public class TogetherServerNetwork {
         }
     }
 
-    private static class AssetSendTask {
-        final String relativePath;
-        final File file;
-        final long size;
-        final String sha1;
-        final boolean isPush;
+    private record AssetHash(BasicFileAttributes attributes, AssetDownloadEntry entry) {}
 
-        AssetSendTask(String relativePath, File file, long size, String sha1, boolean isPush) {
-            this.relativePath = relativePath;
-            this.file = file;
-            this.size = size;
-            this.sha1 = sha1;
-            this.isPush = isPush;
+    private record AssetManifest(UUID session, long version, Map<String, AssetDownloadEntry> entries) {}
+
+    private record AssetDownloadRequest(UUID id, String path, String digest) {}
+
+    private record AssetSendTask(UUID session, UUID request, long version, String path, AssetDownloadEntry entry) {}
+
+    private static final class AssetSendQueue {
+        final LinkedBlockingQueue<AssetSendTask> pending = new LinkedBlockingQueue<>(ASSET_QUEUE_MAX);
+        final AtomicBoolean draining = new AtomicBoolean();
+    }
+
+    private static final class AssetVersionChanged extends IOException {
+        private AssetVersionChanged() {
+            super("Asset differs from the approved manifest");
         }
     }
 
@@ -4260,11 +4038,11 @@ public class TogetherServerNetwork {
     }
 
     private static class UndoChange {
-        final ArrayList<String> path;
+        final List<String> path;
         final byte[] data;
         final byte[] expected;
 
-        UndoChange(ArrayList<String> path, byte[] data, byte[] expected) {
+        UndoChange(List<String> path, byte[] data, byte[] expected) {
             this.path = path;
             this.data = data;
             this.expected = expected;
@@ -4281,99 +4059,139 @@ public class TogetherServerNetwork {
      */
 
     private static void registerReplayStructureChannels() {
-        TogetherServerNetworking.register(
-            ReplayStructureRecovery.getServerReplayStructureChannel(),
+        TogetherServerNetworking.register(ReplayStructureRecovery.getServerReplayStructureChannel(),
             (server, player, handler, buf, sender) -> {
-                ReplayStructureRecovery.Structure structure = ReplayStructureRecovery.readMetadata(buf);
-                byte[] payload = new byte[buf.readableBytes()];
+                UUID session = TogetherWire.session(player);
+                if (session == null) {
+                    return;
+                }
 
-                buf.readBytes(payload);
+                receiveCrusher(player, buf, (bytes, tail) -> {
+                    if (bytes == null) {
+                        return;
+                    }
 
-                server.execute(() -> TogetherServerNetwork.applyReplayStructure(server, player, structure, payload));
-            }
-        );
+                    PacketByteBuf payload = PacketByteBufs.create();
+                    try {
+                        payload.writeBytes((byte[]) bytes);
+                        ReplayStructureRecovery.Payload change = ReplayStructureRecovery.readPayload(payload);
+                        server.execute(() -> {
+                            if (TogetherWire.active(player, session)) applyReplayStructure(server, player, change);
+                        });
+                    }
+                    catch (RuntimeException exception) {
+                        LOGGER.warn("[BBSTogether] Invalid replay structure from " + player.getUuid(), exception);
+                    }
+                    finally {
+                        payload.release();
+                    }
+                });
+            });
 
-        TogetherServerNetworking.register(
-            ReplayStructureRecovery.getClientReplayStructureChannel(),
+        TogetherServerNetworking.register(ReplayStructureRecovery.getClientReplayStructureChannel(),
             (server, player, handler, buf, sender) -> {
-                ReplayStructureRecovery.Structure structure = ReplayStructureRecovery.readMetadata(buf);
+                UUID session = TogetherWire.session(player);
+                ReplayStructureRecovery.Structure report;
+                try {
+                    report = ReplayStructureRecovery.readMetadata(buf);
+                }
+                catch (RuntimeException exception) {
+                    LOGGER.warn("[BBSTogether] Invalid replay selection report from " + player.getUuid(), exception);
+                    return;
+                }
 
                 server.execute(() -> {
-                    TogetherServerNetwork.remapReplaySelections(player.getUuid(), structure, -1);
-                    TogetherServerNetwork.broadcastReplaySelections(server, structure.filmId());
+                    if (!TogetherWire.active(player, session)) return;
+                    TogetherServerNetwork.remapReplaySelections(player.getUuid(), report, -1);
+                    TogetherServerNetwork.broadcastReplaySelections(server, report.filmId());
                 });
-            }
-        );
+            });
     }
 
-    /**
-     * Applies a structural replay change coming from {@code sender}, then tells everyone else
-     * with the film open. The payload is only trusted after its length matches the promise: a
-     * list that arrives short would otherwise empty the film.
-     */
-    private static void applyReplayStructure(MinecraftServer server, ServerPlayerEntity sender, ReplayStructureRecovery.Structure structure, byte[] payload) {
-        if (sender == null || structure == null || structure.filmId().isEmpty()) {
+    private static void applyReplayStructure(MinecraftServer server, ServerPlayerEntity sender, ReplayStructureRecovery.Payload change) {
+        ReplayStructureRecovery.Structure structure = change.structure();
+        String filmId = structure.filmId();
+
+        if (server.getPlayerManager().getPlayer(sender.getUuid()) != sender || !BBSMod.getFilms().getKeys().contains(filmId)) {
             return;
         }
 
-        BaseType data = DataStorageUtils.readFromBytes(payload);
-
-        if (!ReplayStructureRecovery.isUsableStructure(structure, data)) {
-            LOGGER.warn("[BBSTogether] Dropped replay structure film=" + structure.filmId()
-                + " player=" + sender.getUuid()
-                + " old=" + structure.oldSize() + " new=" + structure.newSize()
-                + " payload=" + (data != null && data.isList() ? data.asList().size() : "not-a-list"));
+        String branch = playerBranch(filmId, sender);
+        if (!branch.equals(change.branch()) || !FilmWriteGuard.canWrite(sender, filmId, branch)) {
+            sendBranchFilmTo(server, sender, filmId, branch);
             return;
         }
 
-        Film film = (Film) BBSMod.getFilms().load(structure.filmId());
+        Film film = FilmBranchStore.working(filmId, branch);
+        List<Replay> current = film.replays.getList();
 
-        if (film == null) {
+        if (!ReplayStructureRecovery.matchesPreviousList(current, change.previousIds())) {
+            sendBranchFilmTo(server, sender, filmId, branch);
             return;
         }
 
-        int localSize = film.replays.getList().size();
+        BaseType data;
+        try {
+            data = DataStorageUtils.readFromBytes(change.replays());
+        }
+        catch (RuntimeException exception) {
+            LOGGER.warn("[BBSTogether] Invalid replay list for " + filmId, exception);
+            return;
+        }
+
+        if (!ReplayStructureRecovery.isUsablePayload(change, data)) {
+            return;
+        }
+
+        for (int i = 0; i < structure.oldSize(); i++) {
+            if (structure.oldToNew()[i] < 0 && KeyframeLockData.hasAny(current.get(i))) {
+                sendBranchFilmTo(server, sender, filmId, branch);
+                return;
+            }
+        }
 
         try {
-            if (localSize == structure.oldSize()) {
-                ReplayStructureRecovery.applyMappedReplayStructure(film, structure, data);
-            }
-            else {
-                film.replays.fromData(data);
-            }
+            lastSavedFilmSnapshots.computeIfAbsent(branchKey(filmId, branch), key -> film.toData().asMap());
+            ReplayStructureRecovery.applyMappedReplayStructure(film, structure, data);
         }
-        catch (Throwable throwable) {
-            LOGGER.warn("[BBSTogether] Failed to apply replay structure film=" + structure.filmId()
-                + " old=" + structure.oldSize() + " new=" + structure.newSize()
-                + " server=" + localSize, throwable);
+        catch (RuntimeException exception) {
+            LOGGER.warn("[BBSTogether] Failed to apply replay structure for " + filmId, exception);
+            sendBranchFilmTo(server, sender, filmId, branch);
             return;
         }
 
-        BBSMod.getFilms().save(structure.filmId(), film.toData().asMap());
+        if (!BbsOpManager.canManage(sender)) {
+            Set<String> previousIds = new HashSet<>(change.previousIds());
+            for (Replay replay : film.replays.getList()) {
+                if (!previousIds.contains(replay.getId())) {
+                    KeyframeLockGuard.stripLocks(replay);
+                }
+            }
+        }
 
-        TogetherServerNetwork.remapReplaySelections(sender.getUuid(), structure, localSize);
-        TogetherServerNetwork.broadcastReplayStructure(server, sender, structure, film);
-
-        TogetherServerNetwork.broadcastReplaySelections(server, structure.filmId());
+        scheduleFilmSave(server, filmId, branch);
+        remapReplaySelections(sender.getUuid(), structure, structure.oldSize());
+        broadcastReplayStructure(server, sender, branch, change, film);
+        broadcastReplaySelections(server, filmId);
     }
 
-    /** Hands the new replay list to everyone but {@code sender}, who already applied it. */
-    private static void broadcastReplayStructure(MinecraftServer server, ServerPlayerEntity sender, ReplayStructureRecovery.Structure structure, Film film) {
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-            if (player == sender) {
-                continue;
-            }
-
-            PacketByteBuf buf = PacketByteBufs.create();
-
+    /** Send the authoritative list to the other editors on this branch. */
+    private static void broadcastReplayStructure(MinecraftServer server, ServerPlayerEntity sender, String branch, ReplayStructureRecovery.Payload change, Film film) {
+        PacketByteBuf buf = PacketByteBufs.create();
+        try {
             buf.writeUuid(sender.getUuid());
-            ReplayStructureRecovery.writeMetadata(buf, structure);
+            ReplayStructureRecovery.writePayload(buf, branch, change.structure(), change.previousIds(), film.replays.toData());
 
-            for (Replay replay : film.replays.getList()) {
-                buf.writeString(replay.getId());
+            for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+                if (player != sender && TogetherWire.session(player) != null
+                    && change.structure().filmId().equals(playerEditingFilm.get(player.getUuid()))
+                    && sameBranch(change.structure().filmId(), player, sender)) {
+                    sendChunked(player, CLIENT_REPLAY_STRUCTURE, buf);
+                }
             }
-
-            TogetherServerNetwork.sendChunked(player, CLIENT_REPLAY_STRUCTURE, buf);
+        }
+        finally {
+            buf.release();
         }
     }
 
@@ -4387,7 +4205,8 @@ public class TogetherServerNetwork {
             for (Map.Entry<UUID, Integer> entry : new ArrayList<>(playerReplaySelections.entrySet())) {
                 UUID playerId = entry.getKey();
 
-                if (!structure.filmId().equals(playerEditingFilm.get(playerId))) {
+                if (!structure.filmId().equals(playerEditingFilm.get(playerId))
+                    || !sameBranch(structure.filmId(), sender, playerId)) {
                     continue;
                 }
 

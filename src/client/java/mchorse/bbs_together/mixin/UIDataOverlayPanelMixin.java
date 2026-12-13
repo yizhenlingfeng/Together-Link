@@ -22,6 +22,8 @@ import mchorse.bbs_mod.utils.repos.RepositoryOperation;
 import mchorse.bbs_together.bbsop.BbsOpClientState;
 import mchorse.bbs_together.bbsop.BbsOpDomain;
 import mchorse.bbs_together.locks.AssetLockType;
+import mchorse.bbs_together.network.FilmTransferClient;
+import mchorse.bbs_together.network.TogetherClientConsent;
 import mchorse.bbs_together.network.TogetherClientNetwork;
 import mchorse.bbs_together.network.TogetherServerNetwork;
 import mchorse.bbs_together.ui.AssetLockUi;
@@ -61,9 +63,8 @@ public class UIDataOverlayPanelMixin {
         at = @At("HEAD"), cancellable = true, remap = false
     )
     private void together$pasteFilm(UIContext context, String id, MapType data, CallbackInfo ci) {
-        if (data == null || this.panel.getType() != ContentType.FILMS
-            || !TogetherClientNetwork.isConnected()
-            || TogetherClientNetwork.serverProtocolVersion() < TogetherServerNetwork.PROTOCOL_FILM_CREATE) {
+        TogetherClientConsent.Session session = TogetherClientConsent.session();
+        if (data == null || this.panel.getType() != ContentType.FILMS || session == null) {
             return;
         }
 
@@ -89,6 +90,7 @@ public class UIDataOverlayPanelMixin {
         ValueGroup source = this.panel.getData();
 
         ClientNetwork.sendManagerData(RepositoryOperation.SAVE, request, result -> {
+            if (!session.active()) return;
             this.panel.requestNames();
 
             if (!result.isNumeric() || !result.asNumeric().boolValue()) {
@@ -103,7 +105,7 @@ public class UIDataOverlayPanelMixin {
                     this.panel.save();
                 }
 
-                this.panel.requestData(id);
+                FilmTransferClient.readback(() -> this.panel.requestData(id));
             }
         });
     }
@@ -212,4 +214,3 @@ public class UIDataOverlayPanelMixin {
         });
     }
 }
-

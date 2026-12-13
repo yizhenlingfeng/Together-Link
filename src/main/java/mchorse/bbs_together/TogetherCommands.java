@@ -9,13 +9,13 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
-import java.util.ArrayList;
 import java.util.Collection;
 import mchorse.bbs_together.bbsop.BbsOpDomain;
 import mchorse.bbs_together.bbsop.BbsOpManager;
 import mchorse.bbs_together.locks.AssetTombstones;
 import mchorse.bbs_together.network.CoopSessionManager;
 import mchorse.bbs_together.network.TogetherServerNetwork;
+import mchorse.bbs_together.network.TogetherWire;
 import net.minecraft.command.CommandRegistryAccess;
 import net.minecraft.command.EntitySelector;
 import net.minecraft.command.argument.EntityArgumentType;
@@ -31,27 +31,13 @@ public class TogetherCommands {
     public static void register(CommandDispatcher<ServerCommandSource> dispatcher, CommandRegistryAccess registryAccess, CommandManager.RegistrationEnvironment env) {
         RequiredArgumentBuilder<ServerCommandSource, EntitySelector> target = CommandManager.argument("targets", EntityArgumentType.players());
         target.executes(ctx -> {
-            Collection<ServerPlayerEntity> players = EntityArgumentType.getPlayers(ctx, "targets");
-            ServerCommandSource source = ctx.getSource();
-            /* Coop recording sessions own their members' recording flow; the command must
-             * not remote-toggle someone a coop session is driving (double bookkeeping). */
-            players = players.stream()
-                .filter(p -> !CoopSessionManager.isPlayerInSession(p.getUuid()))
-                .collect(java.util.stream.Collectors.toList());
-            boolean anyRecording = players.stream().anyMatch(TogetherServerNetwork::isPlayerRecording);
-            if (anyRecording) {
-                ArrayList<ServerPlayerEntity> stopping = new ArrayList<ServerPlayerEntity>();
-                for (ServerPlayerEntity player : players) {
-                    if (!TogetherServerNetwork.isPlayerRecording(player)) continue;
-                    stopping.add(player);
-                }
-                TogetherServerNetwork.beginRecordingSession(stopping);
-                for (ServerPlayerEntity player : stopping) {
-                    TogetherServerNetwork.sendToggleRecording(player, false);
-                }
-            } else {
-                for (ServerPlayerEntity player : players) {
-                    TogetherServerNetwork.sendToggleRecording(player, true);
+            var players = EntityArgumentType.getPlayers(ctx, "targets").stream()
+                .filter(player -> TogetherWire.session(player) != null && !CoopSessionManager.isPlayerInSession(player.getUuid()))
+                .toList();
+            boolean stop = players.stream().anyMatch(TogetherServerNetwork::isPlayerRecording);
+            for (ServerPlayerEntity player : players) {
+                if (!stop || TogetherServerNetwork.isPlayerRecording(player)) {
+                    TogetherServerNetwork.sendToggleRecording(player, !stop);
                 }
             }
             return players.size();

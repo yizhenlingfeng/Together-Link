@@ -13,7 +13,17 @@ Together Link (mod ID: `bbs_together`) is a multiplayer collaboration extension 
 | Universal | 1.20.1 – 1.20.4 | 17+ | >= 0.15.6 | >= 2.7-1.20.1 | Primary |
 | 1.21.11 compatibility | 1.21.11 | 21+ | >= 0.19.3 | 2.7-1.21.11 | Experimental |
 
-The current version is **2.1.2**. Fabric API is required. The mod is licensed under MIT.
+The current version is **2.1.3**. Fabric API is required. The mod is licensed under MIT. Multiplayer collaboration uses protocol **9**. Update both the server and the clients.
+
+## Download consent
+
+The first time you open the BBS dashboard after connecting to a compatible server, **Together consent** appears. Read and check all three items, then select **Enable Together** to collaborate. You can decline or close the notice and keep using BBS. Reopen it from the BBS tools panel at any time to enable or disable Together.
+
+- **Collaboration and uploads** share your edits, selections, and film changes with other participants. If asset uploads are enabled, the client uploads changed files according to your sync settings and server permissions.
+- **Asset downloads** start after you approve the list of changes. Review the sources, paths, total download size, and files to create, replace, delete, or add as placeholders. Use **Pending transfer reviews** to reopen a closed review.
+- **Film downloads** show the name, source, size, and SHA-256 checksum before you download a full film, branch copy, cooperative recording film, commit snapshot, or comparison. When you paste a film, the server saves the copy first. You then decide whether to download and open it.
+- **Approval** applies only to the listed content and sources for this connection. Revoking consent or disconnecting cancels pending transfers and clears temporary files. Single-player and LAN hosts read local data directly.
+- Together has no built-in project updater. To upgrade, select and confirm the version to download in Modrinth or your launcher.
 
 ## Feature overview
 
@@ -31,11 +41,11 @@ The current version is **2.1.2**. Fabric API is required. The mod is licensed un
 
 | Feature | Description |
 |---|---|
-| Invite and claim | Invite players from the record replay button; after accepting, each player joins the picking room and claims one replay |
+| Invite and claim | Right-click Record Replay to invite players. The first claim prompts each remote player to download the room's film. Once all players have verified the film and claimed a replay, the host can start recording |
 | Room list | The replay list scrolls, and every row shows a model preview (following BBS' list model preview setting), its length and its keyframe count; participants and progress sit on the right |
 | Read-only progress board | After recording starts the room turns read-only: replays handed in, elapsed time and the members still recording, so those who handed in can wait on the board |
 | Hidden re-recorded actors | While recording, the old bodies of the claimed replays are hidden, so the previous cast does not stand next to the real players |
-| Automatic merge | Once everyone hands in, the server merges the replay data and broadcasts the result |
+| Automatic merge | After everyone submits a take, the server merges the replays and offers the resulting film to all participants for download |
 
 ### Films, commits, and branches
 
@@ -80,16 +90,16 @@ The current version is **2.1.2**. Fabric API is required. The mod is licensed un
 
 | Feature | Description |
 |---|---|
-| Manifest sync | The server publishes the SHA-1, size, and mtime of assets |
-| Auto download/upload | Clients sync missing or changed files automatically based on manifest diffs |
+| Manifest sync | The server publishes asset paths, SHA-1, SHA-256, size, and mtime |
+| Asset downloads and uploads | Clients present manifest changes for approval before downloading. Enabled uploads follow the client settings and server permissions |
 | Conflict arbitration | Uploads carry the server mtime as a CAS token to avoid overwriting someone else's changes |
-| Atomic writes | The server verifies SHA-1 locally and replaces files atomically via temp files |
+| Verification and writes | The client checks the approved size and SHA-256 before replacing local files. The server verifies the uploads it receives |
 | Chunk isolation | Multi-chunk temp files are isolated per player, with their cumulative size verified |
 | Upload receipt | The server answers "ok" only after verifying and writing the file; a refusal carries a reason code, and the client retries transient codes or gives up on permanent ones |
 | Inventory receipt | Asset reports and film inventories carry an id and the server acknowledges them once applied; the client advances its snapshot only after the receipt, so a dropped report is sent again |
 | Send-rejection receipt | When the send queue is full or a transfer did not finish, the server answers with a reason instead of counting the file as delivered; the client retries a bounded number of times |
 | Size ceiling | Server and client share `asset_sync_max_mb` |
-| CDN (optional) | Read-only download fallback: CDN first, falling back to the server when verification fails |
+| CDN (optional) | Approved files eligible for CDN delivery use the listed CDN first. The game server listed in the same review can supply the same content if CDN delivery fails |
 | Form categories | BBS user categories live in `assets/form_categories/` and are shared through the asset sync; an existing `settings/forms` folder is migrated on first launch |
 | Anti-resurrection | Model deletion tombstones are persisted, so offline clients cannot re-upload deleted models |
 | Restore | `/bbstogether restore <model>` clears the tombstone and allows re-uploading |
@@ -175,14 +185,12 @@ Feature domains: `morph`, `film`, `record`, `model_blocks`, `particles`, `model_
 | Step | Action |
 |---|---|
 | 1 | Install Minecraft 1.20.1 or 1.20.4, Fabric Loader, Fabric API, and the matching BBS FS version |
-| 2 | Put `together-link-2.1.2-1.20.1-1.20.4.jar` into the `mods/` folder on both client and server |
+| 2 | Put `together-link-2.1.3-1.20.1-1.20.4.jar` into the `mods/` folder on both client and server |
 | 3 | Start the server, then run `/bbsop <player> 2` from the console or as OP to set up an admin |
 | 4 | Connect all clients to the same server; client and server must run the same version |
-| 5 | Open the BBS dashboard to start collaborating |
+| 5 | Open the BBS dashboard, review the notice, and enable Together |
 
-> Updating only the client has no effect: asset paths, permissions, CAS, tombstones, co-op recording locks, and other server-side checks all run on the server.
->
-> The 1.21.11 compatibility build is installed the same way, but requires `together-link-2.1.2-1.21.11.jar` and BBS `2.7-1.21.11`. The 1.20.x and 1.21.11 builds are not interchangeable.
+> For Minecraft 1.21.11, follow the same steps with `together-link-2.1.3-1.21.11.jar` and BBS `2.7-1.21.11`.
 
 ## Configuration
 
@@ -190,10 +198,10 @@ Config file: `config/bbs/settings/bbs_together.json`.
 
 | Setting | Default | Description |
 |---|---|---|
-| `cdn.url` / `cdn.token` | empty | Optional read-only CDN download source; falls back to the server on failure |
-| `cdn.download` | on | Download missing assets automatically |
+| `cdn.url` / `cdn.token` | empty | Optional read-only CDN address and token. If a download fails, the listed game server can provide the same file |
+| `cdn.download` | on | Show missing or updated assets for approval before downloading |
 | `cdn.upload` | on | Upload local changes automatically |
-| `cdn.receive` | on | Receive asset pushes from the server |
+| `cdn.receive` | on | Receive notifications when other players upload assets |
 | `cdn.progress_bar` | on | Show the sync status widget in the bottom-left corner |
 | `cdn.progress_bar_always` | off | Show a small status dot while idle |
 | `server.auto_sync` | off | Watch for asset changes automatically |
@@ -210,7 +218,7 @@ Config file: `config/bbs/settings/bbs_together.json`.
 | Scenario | Behavior |
 |---|---|
 | BBS-only/vanilla server | Together permissions and sync stay disabled; BBS editing keeps working |
-| Older Together server | Recognized via the first permission sync packet; stays compatible |
+| Together 2.1.2 and earlier | Collaboration with 2.1.3 requires an update on both ends |
 | BBS-Cubed | The context menu is filtered while categories are built, keeping addon additions |
 | Film branches | Saves on non-default branches go to branch storage instead of overwriting the main film |
 | CDN | Read-only download fallback; no CDN upload or CDN manifest |
@@ -222,7 +230,8 @@ Config file: `config/bbs/settings/bbs_together.json`.
 | Command | Description |
 |---|---|
 | `.\gradlew.bat build` | Build the universal artifact (1.20.1 / 1.20.4) |
-| `build/libs/together-link-2.1.2-1.20.1-1.20.4.jar` | Primary release artifact |
+| `build/libs/together-link-2.1.3-1.20.1-1.20.4.jar` | Primary release artifact |
+| `.\gradlew.bat -I scripts/audit/film_sync.gradle verifyFilmSync` | Test packet size limits, replay chunks, position keyframes, and malformed sync data without starting a world |
 | `.\gradlew.bat build1204` | Compile-only verification for 1.20.4; the artifact has a `-verify` suffix and is not released |
 | `.\gradlew.bat runClient1204` | Start the 1.20.4 dev client (`run-1.20.4-client/`) |
 | `.\gradlew.bat runServer1204` | Start the 1.20.4 dev server (`run-1.20.4-server/`) |
@@ -280,6 +289,20 @@ Before a release, confirm each item:
 - [ ] The release jars are copied into `dist/`; when the BBS version changes, run the audit scripts under `scripts/audit/` first
 
 ## Changelog
+
+### v2.1.3
+
+#### Film editing and cooperative recording
+
+- Fixed a disconnect that could occur when adding a new disguise, duplicating a replay, or reordering a large replay list in multiplayer. Other editors keep their selection when the list changes.
+- Fixed missing position keyframes on the server after right-clicking the preview to move a model to the cursor. Moves and undo operations use the replay ID on the current branch.
+- Cooperative recording waits for every member to load and verify the room's film. If you decline a download or the request expires, claim the replay again to retry.
+
+#### Transfers and compatibility
+
+- You can enable or revoke collaboration for each connection. Review sources, sizes, and local file changes before downloading films or updating a batch of assets. The client verifies the downloaded content before applying it.
+- Packet size checks now include the session identifier to prevent disconnects when a packet exceeds the game's size limit.
+- Collaboration now uses protocol **9**. Update the server and all participating clients to **2.1.3** together.
 
 ### v2.1.2
 

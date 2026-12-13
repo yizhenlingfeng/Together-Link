@@ -30,7 +30,7 @@ public final class ReplayStructureReport
 
         PacketByteBuf buf = PacketByteBufs.create();
 
-        ReplayStructureRecovery.writeMetadata(buf, filmId, oldSize, newSize, mapping, selected);
+        ReplayStructureRecovery.writeMetadata(buf, new ReplayStructureRecovery.Structure(filmId, oldSize, newSize, mapping, selected));
         TogetherClientNetworking.send(ReplayStructureRecovery.getClientReplayStructureChannel(), buf);
     }
 }

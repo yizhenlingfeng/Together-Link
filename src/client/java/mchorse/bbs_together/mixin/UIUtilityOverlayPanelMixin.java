@@ -12,6 +12,7 @@ import mchorse.bbs_mod.ui.utility.UIUtilityOverlayPanel;
 import mchorse.bbs_mod.ui.utils.UI;
 import mchorse.bbs_together.TogetherSettings;
 import mchorse.bbs_together.network.TogetherClientNetwork;
+import mchorse.bbs_together.ui.TransferConsentUi;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import org.spongepowered.asm.mixin.Mixin;
@@ -47,7 +48,11 @@ extends UIOverlayPanel {
         UIButton btnDownload = new UIButton(L10n.lang((String)"bbs_together.utility.sync.btn_download"), b -> TogetherClientNetwork.requestModelResync());
         UIButton btnUpload = new UIButton(L10n.lang((String)"bbs_together.utility.sync.btn_upload"), b -> TogetherClientNetwork.forceUploadModels());
 
+        UIButton consent = new UIButton(TransferConsentUi.text("title"), b -> TransferConsentUi.openControls(b.getContext()));
+        UIButton pending = new UIButton(TransferConsentUi.text("pending"), b -> TransferConsentUi.openPending(b.getContext()));
+
         this.view.add(new IUIElement[]{
+            consent, pending,
             UI.label((IKey)L10n.lang((String)"bbs_together.utility.sync.title")),
             UI.row((UIElement[])new UIElement[]{btnDownload, btnUpload}).marginTop(0).marginBottom(4),
             UI.column((UIElement[])new UIElement[]{syncDownload, syncUpload, syncReceive, syncProgress, syncProgressAlways}).marginBottom(8)

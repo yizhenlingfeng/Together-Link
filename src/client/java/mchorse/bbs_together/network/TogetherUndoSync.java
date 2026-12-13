@@ -60,7 +60,7 @@ public final class TogetherUndoSync {
         ArrayList<TogetherClientNetwork.UndoChangePayload> payloads = new ArrayList<TogetherClientNetwork.UndoChangePayload>();
         ArrayList<BaseValue> claimed = new ArrayList<BaseValue>();
         for (ValueChangeUndo change : changes) {
-            List<String> path = new ArrayList<String>(change.name.strings);
+            List<String> path = FilmSyncMetadata.relativePath(filmId, change.name.strings);
             /* Film.findRecursively() only resolves the first segment, so a nested path would send
              * the whole replays group instead of the value that actually changed. */
             BaseValue value = UndoPathResolver.resolve(film, path);

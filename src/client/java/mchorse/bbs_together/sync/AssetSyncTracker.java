@@ -76,6 +76,12 @@ public final class AssetSyncTracker {
         }
     }
 
+    public static void cancelDownloads() {
+        assets.entrySet().removeIf(entry -> entry.getValue().dir == Dir.DOWNLOAD);
+        if (assets.isEmpty()) abort();
+        else maybeFinish();
+    }
+
     public static void reset() {
         assets.clear();
         phase = Phase.IDLE;
