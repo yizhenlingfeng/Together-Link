@@ -51,7 +51,8 @@ The first time you open the BBS dashboard after connecting to a compatible serve
 
 | Feature | Description |
 |---|---|
-| Film sync | Film selection, screen state, and keyframe/track edits are pushed in real time |
+| Film sync | Film selection, screen state, and keyframe/track edits are pushed in real time; adding, removing, and undoing camera timeline clips is also synced to the current branch |
+| Edit order | Pending edits are sent before a manual save. The server applies edits, undos, and saves in the order it receives them, using the branch and permissions at save time |
 | List sync | Every client refreshes after a film is added, renamed, or deleted |
 | Film copy and paste | Paste a copy from the multiplayer film list to keep its camera keyframes, actors, actor track animations, and description |
 | Film list | The left column shows each film's commit count, current branch, and latest commit time, with search, All/Shown/Current filters, and sorting by name, latest commit, or commit count |
@@ -77,7 +78,8 @@ The first time you open the BBS dashboard after connecting to a compatible serve
 | Film write guard | Film saves, renames, deletions, undos, and folder operations all go through `FilmWriteGuard` |
 | Clip locks | Individual camera timeline clips can be locked to a whitelist or blacklist; the lock lives in the clip's own data and travels with the film |
 | Clip lock display | A locked clip draws a lock mark on its bar; the panel of a player without permission turns grey and the Edit button becomes a lock button |
-| Clip lock enforcement | The server re-checks whole-film snapshots and camera syncs, restoring unauthorized changes to the branch copy; adding or removing a lock requires BBS level 1 or above, and level 2 can still bypass a lock |
+| Clip lock enforcement | The server re-checks whole-film snapshots, whole camera clip lists, and undos; a list replacement cannot add, replace, or delete a lock, and locks stay with their clips across reordering. Level 2 can bypass clip locks, but cannot change a lock or drop keyframe locks through a list replacement. Unauthorized changes are restored from the branch copy |
+| Clip lock permissions | Adding or removing a lock requires BBS level 1 or above; level 2 can bypass clip locks and keep editing |
 | Lock clips when editing | A switch in the keyframes tab of the project settings (off by default). With it on, opening a clip's keyframe editor locks that clip to you, and closing the editor releases it, removing only this automatic lock while manual locks stay. While locked, you and the players editing the same clip at the same time keep editing, including those who join later; everyone else can neither open its keyframe editor nor change it on the timeline |
 | Keyframe locks | The lock icon in the keyframe editor's context menu freezes a selected keyframe range at once, across several tracks, in replay tracks and camera clips alike; players of level 1 and above see an open lock used to add or remove locks, while everyone else sees a closed, inactive one |
 | Keyframe lock range | The selection must contain every keyframe between its first and last; if the range contains a loop keyframe, the whole loop block is locked with it and can no longer be selected, dragged, resized, or deleted |
@@ -95,6 +97,7 @@ The first time you open the BBS dashboard after connecting to a compatible serve
 | Conflict arbitration | Uploads carry the server mtime as a CAS token to avoid overwriting someone else's changes |
 | Verification and writes | The client checks the approved size and SHA-256 before replacing local files. The server verifies the uploads it receives |
 | Chunk isolation | Multi-chunk temp files are isolated per player, with their cumulative size verified |
+| Hot reload isolation | Download and upload staging files do not trigger model hot reloads. After a full directory scan in a file-watch tick, remaining file events in that tick do not scan the directory again, reducing stalls on slow disks |
 | Upload receipt | The server answers "ok" only after verifying and writing the file; a refusal carries a reason code, and the client retries transient codes or gives up on permanent ones |
 | Inventory receipt | Asset reports and film inventories carry an id and the server acknowledges them once applied; the client advances its snapshot only after the receipt, so a dropped report is sent again |
 | Send-rejection receipt | When the send queue is full or a transfer did not finish, the server answers with a reason instead of counting the file as delivered; the client retries a bounded number of times |
@@ -297,6 +300,9 @@ Before a release, confirm each item:
 - Fixed a disconnect that could occur when adding a new disguise, duplicating a replay, or reordering a large replay list in multiplayer. Other editors keep their selection when the list changes.
 - Fixed missing position keyframes on the server after right-clicking the preview to move a model to the cursor. Moves and undo operations use the replay ID on the current branch.
 - Cooperative recording waits for every member to load and verify the room's film. If you decline a download or the request expires, claim the replay again to retry.
+- Adding or removing a camera timeline clip now syncs the change to the current branch, and undo follows the same path; undoing the only clip leaves a valid empty timeline. Manual saves and undos first send pending edits, and the server applies edits, undos, and saves in the order received.
+- Whole-list replacements and undos now respect clip and keyframe locks: locked content cannot be deleted or changed, locks stay with their clips when reordered, and unauthorized changes are restored from the branch copy.
+- The file watcher ignores download and upload staging files. After a full model directory scan in one watch tick, the remaining file events in that tick skip further scans, avoiding repeated reloads and stalls on slow disks.
 
 #### Transfers and compatibility
 

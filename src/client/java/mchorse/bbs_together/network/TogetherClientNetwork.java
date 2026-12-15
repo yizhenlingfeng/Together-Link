@@ -2258,6 +2258,9 @@ public class TogetherClientNetwork {
         }
         FilmSyncMetadata metadata = new FilmSyncMetadata(filmId, filmBranch(filmId), pathStrings);
         sendCrusher(MinecraftClient.getInstance().player, TogetherServerNetwork.SERVER_FILM_DATA_SYNC, payload, metadata::writeToServer);
+        if (FilmSyncMetadata.cameraTrack(FilmSyncMetadata.relativePath(filmId, pathStrings))) {
+            evictCachedFilm(filmId);
+        }
     }
 
     /** One subtree of an undo/redo entry, as sent to the server for guarded replay. */
@@ -3369,12 +3372,15 @@ public class TogetherClientNetwork {
     }
 
     private static void together_applyIncomingFilmDataSync(String filmId, List<String> path, BaseType data) {
+        /* An explicit, server-validated list can be empty after undoing the first clip.
+         * The empty-camera safeguard still applies to unsolicited whole-film saves. */
+        if (FilmSyncMetadata.cameraTrack(path)) {
+            if (!data.isList()) return;
+            evictCachedFilm(filmId);
+        }
         UIDashboard dashboard = getDashboardIfOpen();
         UIFilmPanel panel = dashboard == null ? null : (UIFilmPanel)dashboard.getPanel(UIFilmPanel.class);
         if (panel == null || panel.getData() == null || !((Film)panel.getData()).getId().equals(filmId)) {
-            return;
-        }
-        if (together_wouldClearLocalCamera((Film)panel.getData(), path, data)) {
             return;
         }
         Film film = (Film)panel.getData();
@@ -3648,17 +3654,6 @@ public class TogetherClientNetwork {
             return false;
         }
         return together_wouldClearLocalCamera(film, camera);
-    }
-
-    private static boolean together_wouldClearLocalCamera(Film film, List<String> path, BaseType data) {
-        if (path == null) {
-            return false;
-        }
-        boolean replacement = path.size() == 1 ? "camera".equals(path.get(0)) : path.size() == 2 && "camera".equals(path.get(1));
-        if (!replacement) {
-            return false;
-        }
-        return together_wouldClearLocalCamera(film, data);
     }
 
     private static boolean together_wouldClearLocalCamera(Film film, BaseType data) {

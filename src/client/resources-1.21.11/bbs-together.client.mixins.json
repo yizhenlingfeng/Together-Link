@@ -50,6 +50,8 @@
         "UIListOversizedMixin",
         "UILikeableStringListOversizedMixin",
         "ModelManagerMixin",
+        "WatchDogProxyMixin",
+        "ModelFormSectionMixin",
         "UIBaseMenuCoopPopupMixin",
         "UIFilmPanelCommitsMixin",
         "UIPanelTopBarCommitsMixin",

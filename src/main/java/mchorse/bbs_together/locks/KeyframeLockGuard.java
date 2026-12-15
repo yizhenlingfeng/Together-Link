@@ -531,7 +531,7 @@ public final class KeyframeLockGuard
         return null;
     }
 
-    private static String undoOwner(ValueGroup owner, BaseType payload)
+    static String undoOwner(ValueGroup owner, BaseType payload)
     {
         if (!KeyframeLockData.hasAny(owner))
         {

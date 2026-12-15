@@ -3,10 +3,23 @@ package mchorse.bbs_together.network;
 import io.netty.buffer.Unpooled;
 import java.util.List;
 import java.util.UUID;
+import mchorse.bbs_mod.camera.clips.ClipFactoryData;
+import mchorse.bbs_mod.camera.clips.overwrite.IdleClip;
 import mchorse.bbs_mod.data.DataStorageUtils;
+import mchorse.bbs_mod.data.types.BaseType;
 import mchorse.bbs_mod.data.types.ListType;
 import mchorse.bbs_mod.data.types.MapType;
+import mchorse.bbs_mod.resources.Link;
+import mchorse.bbs_mod.settings.values.core.ValueGroup;
+import mchorse.bbs_mod.utils.clips.Clip;
+import mchorse.bbs_mod.utils.clips.Clips;
+import mchorse.bbs_mod.utils.factory.MapFactory;
+import mchorse.bbs_mod.utils.keyframes.factories.KeyframeFactories;
 import mchorse.bbs_together.ReplayStructureRecovery;
+import mchorse.bbs_together.locks.AssetLockMode;
+import mchorse.bbs_together.locks.ClipLockData;
+import mchorse.bbs_together.locks.ClipLockGuard;
+import mchorse.bbs_together.locks.KeyframeLockData;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.network.PacketByteBuf;
 import net.minecraft.util.Identifier;
@@ -26,7 +39,60 @@ public final class FilmSyncCheck {
             checkMove(List.of("replays", ACTOR, "keyframes", axis));
         }
         checkBrokenMetadata();
-        System.out.println("PASS film edits: packet limits, replay chunks, position paths, malformed metadata");
+        checkCamera();
+        System.out.println("PASS film edits: packet limits, replay chunks, position paths, malformed metadata, camera list edits and locks");
+    }
+
+    private static void checkCamera() {
+        KeyframeFactories.setup();
+        var factory = new MapFactory<Clip, ClipFactoryData>().register(Link.bbs("idle"), IdleClip.class);
+        var film = new ValueGroup(FILM);
+        var local = new Clips("camera", factory);
+        var stored = new Clips("camera", factory);
+        film.add(local);
+        var editor = UUID.randomUUID();
+        var path = FilmSyncMetadata.relativePath(FILM, local.getPath().strings);
+        require(FilmSyncMetadata.cameraTrack(path) && FilmSyncMetadata.tracked(path), "list path");
+        require(FilmSyncMetadata.tracked(List.of("camera", "0", "tick")), "indexed path");
+        require(!FilmSyncMetadata.tracked(List.of("replays")), "replay structure has its own channel");
+        for (int i = 0; i < 2; i++) {
+            var clip = new IdleClip();
+            clip.tick.set(i * 40);
+            local.addClip(clip);
+            BaseType delta = DataStorageUtils.readFromBytes(DataStorageUtils.writeToBytes(local.toData()));
+            require(ClipLockGuard.canReplaceCamera(stored, delta, editor, false), "add to track");
+            TogetherServerNetwork.applyEdit(stored, delta);
+            require(stored.get().size() == i + 1 && stored.get(i).tick.get() == i * 40, "stored new clip");
+        }
+        var reopened = new Clips("camera", factory);
+        reopened.fromData(stored.toData());
+        require(BaseType.equals(reopened.toData(), local.toData()), "reopen camera");
+        require(!ClipLockGuard.canReplaceCamera(stored, new MapType(), editor, false), "reject non-list");
+        var invalid = new ListType();
+        invalid.add(new MapType());
+        require(!ClipLockGuard.canReplaceCamera(stored, invalid, editor, false), "reject missing clip type");
+        require(stored.get().size() == 2, "invalid change did not clear track");
+        var empty = new ListType();
+        require(ClipLockGuard.canReplaceCamera(stored, empty, editor, false), "undo to empty");
+        TogetherServerNetwork.applyEdit(stored, empty);
+        require(stored.get().isEmpty(), "empty track");
+        var lock = new ClipLockData(ClipLockData.newId());
+        lock.mode = AssetLockMode.WHITELIST;
+        var locked = local.toData().asList();
+        locked.getMap(1).put(ClipLockData.KEY, lock.toData());
+        stored.fromData(locked);
+        var shifted = new ListType();
+        shifted.add(locked.getMap(1).copy());
+        require(ClipLockGuard.canReplaceCamera(stored, shifted, editor, false), "locked clip renumbered");
+        shifted.getMap(0).putInt("tick", 1);
+        require(!ClipLockGuard.canReplaceCamera(stored, shifted, editor, false), "locked clip changed");
+        require(!ClipLockGuard.canReplaceCamera(stored, empty, editor, false), "locked clip deleted");
+        var keys = new ListType();
+        keys.add(new KeyframeLockData("range", List.of(new KeyframeLockData.Range("x", 0, 10)), editor).toData());
+        var protectedTrack = local.toData().asList();
+        protectedTrack.getMap(0).put(KeyframeLockData.KEY, keys);
+        stored.fromData(protectedTrack);
+        require(!ClipLockGuard.canReplaceCamera(stored, local.toData(), editor, true), "keyframe lock lost");
     }
 
     private static void checkPacketLimit() {

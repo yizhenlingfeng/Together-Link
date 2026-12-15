@@ -42,7 +42,11 @@ public final class TogetherEditSyncQueue {
         }
         QUEUE.add(value);
         EDIT_VERSION.incrementAndGet();
-        if (value.isSynced() || (!value.getPath().strings.isEmpty() && "replays".equals(value.getPath().strings.get(0)))) {
+        BaseValue section = value;
+        while (section.getParent() != null && !(section.getParent() instanceof Film)) {
+            section = section.getParent();
+        }
+        if (value.isSynced() || "camera".equals(section.getId()) || "replays".equals(section.getId())) {
             DIRTY.set(true);
         }
         lastFlush = 0L;

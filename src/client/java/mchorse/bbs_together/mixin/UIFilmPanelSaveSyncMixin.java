@@ -59,6 +59,7 @@ public class UIFilmPanelSaveSyncMixin {
         if (FilmSnapshotClient.consumeCloseSaveBroadcastSuppressed(film.getId())) {
             return;
         }
+        TogetherEditSyncQueue.flushNow(panel);
         TogetherClientNetwork.sendFilmSaveSync(film.getId(), film, true);
         TogetherEditSyncQueue.markCommitted();
     }

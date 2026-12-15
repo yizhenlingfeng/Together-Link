@@ -8,6 +8,16 @@ import net.minecraft.network.PacketByteBuf;
 /** The final chunk of a live film edit carries the path. The branch is last on the
  * upload and immediately after the film id on the download. */
 record FilmSyncMetadata(String filmId, String branch, List<String> path) {
+    static boolean cameraTrack(List<String> path) {
+        return path != null && path.size() == 1 && "camera".equals(path.get(0));
+    }
+
+    /** Clips.addClip/remove notify the list itself. Replay structure has its own channel. */
+    static boolean tracked(List<String> path) {
+        return cameraTrack(path) || (path != null && path.size() >= 2
+            && ("replays".equals(path.get(0)) || "camera".equals(path.get(0))));
+    }
+
     void writeToServer(PacketByteBuf buf) {
         buf.writeString(filmId);
         writePath(buf);

@@ -5,6 +5,7 @@ import mchorse.bbs_mod.data.types.ListType;
 import mchorse.bbs_mod.data.types.MapType;
 import mchorse.bbs_mod.film.Film;
 import mchorse.bbs_mod.utils.clips.Clip;
+import mchorse.bbs_mod.utils.clips.Clips;
 import mchorse.bbs_together.bbsop.BbsOpManager;
 import mchorse.bbs_together.commits.FilmBranchStore;
 import mchorse.bbs_together.compat.PlayerCompat;
@@ -503,6 +504,110 @@ public final class ClipLockGuard
         {
             notifyLocked(player);
         }
+    }
+
+    /**
+     * Adding or removing a clip sends the entire list, with no clip index for canSyncCamera.
+     * Locks travel with their clip across renumbering. Only the individual lock channels can
+     * change them. Check a detached list first because Clips.fromData clears before decoding
+     * and can silently drop an unreadable entry.
+     */
+    public static boolean canReplaceCamera(Clips camera, BaseType payload, UUID editor, boolean manager)
+    {
+        if (payload == null || !payload.isList())
+        {
+            return false;
+        }
+
+        ListType incoming = payload.asList();
+        Map<String, MapType> lockedIncoming = new LinkedHashMap<>();
+
+        for (BaseType entry : incoming)
+        {
+            if (!entry.isMap() || entry.asMap().getString("type").isEmpty())
+            {
+                return false;
+            }
+
+            MapType clip = entry.asMap();
+            String id = lockIdentity(clip);
+
+            if (id != null && lockedIncoming.put(id, clip) != null)
+            {
+                return false;
+            }
+        }
+
+        ListType stored = camera.toData().asList();
+
+        for (int i = 0; i < stored.size(); i++)
+        {
+            MapType before = stored.getMap(i);
+            String id = lockIdentity(before);
+
+            if (id == null)
+            {
+                continue;
+            }
+
+            MapType after = lockedIncoming.remove(id);
+            ClipLockData lock = ClipLockData.read(before);
+
+            if (after == null)
+            {
+                if (before.has(KeyframeLockData.KEY) || (!manager && !allows(lock, editor)))
+                {
+                    return false;
+                }
+
+                continue;
+            }
+
+            if (!hasSameLocks(before, after) || !canUpdateLockedClip(before, after, i, camera, editor, manager))
+            {
+                return false;
+            }
+        }
+
+        if (!lockedIncoming.isEmpty())
+        {
+            return false;
+        }
+
+        Clips preview = new Clips(camera.getId(), camera.getFactory());
+        preview.fromData(incoming);
+
+        return preview.get().size() == incoming.size();
+    }
+
+    private static boolean hasSameLocks(MapType before, MapType after)
+    {
+        return sameValue(before.get(ClipLockData.KEY), after.get(ClipLockData.KEY))
+            && sameValue(before.get(KeyframeLockData.KEY), after.get(KeyframeLockData.KEY));
+    }
+
+    private static boolean canUpdateLockedClip(MapType before, MapType after, int index, Clips stored, UUID editor, boolean manager)
+    {
+        if (!manager && !allows(ClipLockData.read(before), editor) && !sameClipData(before, after))
+        {
+            return false;
+        }
+
+        if (!before.has(KeyframeLockData.KEY) || sameClipData(before, after))
+        {
+            return true;
+        }
+
+        return sameValue(before.get("type"), after.get("type"))
+            && KeyframeLockGuard.undoOwner(stored.get(index), after) == null;
+    }
+
+    private static String lockIdentity(MapType clip)
+    {
+        ClipLockData lock = ClipLockData.read(clip);
+        if (lock != null) return "clip:" + lock.clipId;
+        List<KeyframeLockData> keys = KeyframeLockData.fromPayload(clip);
+        return keys == null || keys.isEmpty() ? null : "key:" + keys.get(0).id();
     }
 
     private static int indexOfLock(ListType clips, String clipId)

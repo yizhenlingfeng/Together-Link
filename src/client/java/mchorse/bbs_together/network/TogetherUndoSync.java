@@ -69,7 +69,7 @@ public final class TogetherUndoSync {
             if (postImage == null || preImage == null) {
                 continue;
             }
-            boolean tracked = path.size() >= 2 && "replays".equals(path.get(0));
+            boolean tracked = FilmSyncMetadata.tracked(path);
             if (tracked && value != null && TogetherEditSyncQueue.contains(value)) {
                 /* The edit never left this client, so send its post-edit state first or the
                  * server would validate the rollback against a stale baseline. */

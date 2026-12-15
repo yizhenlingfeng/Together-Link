@@ -60,6 +60,7 @@ import mchorse.bbs_mod.utils.colors.Colors;
 import mchorse.bbs_mod.utils.keyframes.KeyframeChannel;
 
 import mchorse.bbs_mod.utils.clips.Clip;
+import mchorse.bbs_mod.utils.clips.Clips;
 import mchorse.bbs_together.ReplayMerge;
 import mchorse.bbs_together.ReplayStructureRecovery;
 import mchorse.bbs_together.FilmSnapshotServer;
@@ -2105,13 +2106,26 @@ public class TogetherServerNetwork {
                     LOGGER.warn("Invalid save for film {} from {}", filmId, playerId, e);
                     return;
                 }
-                if (!TogetherWire.active(player, session)) return;
-                String branch = TogetherServerNetwork.playerBranch(filmId, playerId);
+                /* A preceding edit was parsed here but is applied on the server thread.
+                 * Resolve the save there in FIFO order before reading the working camera.
+                 * Only the I/O worker waits, never the game thread. */
+                String branch;
+                try {
+                    branch = server.submit(() -> {
+                        if (!TogetherWire.active(player, session)) return null;
+                        String current = playerBranch(filmId, playerId);
+                        return FilmWriteGuard.canWrite(player, filmId, current) ? current : null;
+                    }).get(30, TimeUnit.SECONDS);
+                } catch (Exception e) {
+                    if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+                    LOGGER.warn("Could not resolve the save branch for film {}", filmId, e);
+                    return;
+                }
+                if (branch == null || !TogetherWire.active(player, session)) return;
                 if (!sentBranch.isEmpty() && !sentBranch.equals(branch)) {
                     LOGGER.warn("[BBSTogether] Drop save from stale branch player=" + playerId + " film=" + filmId + " sent=" + sentBranch + " current=" + branch);
                     return;
                 }
-                if (!FilmWriteGuard.canWrite(player, filmId, branch)) return;
                 String key = TogetherServerNetwork.branchKey(filmId, branch);
                 Film stored = FilmBranchStore.working(filmId, branch);
                 MapType cached = lastSavedFilmSnapshots.get(key);
@@ -3630,7 +3644,6 @@ public class TogetherServerNetwork {
         if (player == null) {
             return;
         }
-        Film film;
         if (deletedFilmIds.contains(filmId)) {
             return;
         }
@@ -3662,6 +3675,28 @@ public class TogetherServerNetwork {
             TogetherServerNetwork.rejectKeyframeSync(player, filmId, branch, path);
             return;
         }
+        if (FilmSyncMetadata.tracked(path)) {
+            Film film = FilmBranchStore.working(filmId, branch);
+            if (film == null) return;
+            lastSavedFilmSnapshots.computeIfAbsent(TogetherServerNetwork.branchKey(filmId, branch), k -> (MapType)film.toData());
+            BaseValue target = TogetherServerNetwork.resolveSyncTarget(film, path);
+
+            if (target != null) {
+                try {
+                    if (FilmSyncMetadata.cameraTrack(path)
+                        && !ClipLockGuard.canReplaceCamera(film.camera, payload, playerId, BbsOpManager.canManage(player))) {
+                        TogetherServerNetwork.rejectKeyframeSync(player, filmId, branch, path);
+                        return;
+                    }
+                    applyEdit(target, payload);
+                }
+                catch (Exception e) {
+                    LOGGER.warn("Failed to apply edit to film {} on {} at {}", filmId, branch, path, e);
+                    return;
+                }
+                TogetherServerNetwork.scheduleFilmSave(server, filmId, branch);
+            }
+        }
         playerEditingFilm.put(playerId, filmId);
         FilmSyncMetadata metadata = new FilmSyncMetadata(filmId, branch, path);
         for (Map.Entry<UUID, String> entry : playerEditingFilm.entrySet()) {
@@ -3669,30 +3704,19 @@ public class TogetherServerNetwork {
             if (!entry.getValue().equals(filmId) || (entry.getKey().equals(playerId) && !echoAutomaticLock) || (other = server.getPlayerManager().getPlayer(entry.getKey())) == null || !TogetherServerNetwork.playerBranch(filmId, other).equals(branch)) continue;
             TogetherServerNetwork.crusherFor(other).sendGuarded(other, CLIENT_FILM_DATA_SYNC, bytes, metadata::writeToClient);
         }
-        if (payload != null && TogetherServerNetwork.isServerTracked(path) && (film = FilmBranchStore.working(filmId, branch)) != null) {
-            lastSavedFilmSnapshots.computeIfAbsent(TogetherServerNetwork.branchKey(filmId, branch), k -> (MapType)film.toData());
-            BaseValue target = TogetherServerNetwork.resolveSyncTarget(film, path);
+    }
 
-            if (target != null) {
-                try {
-                    if (target instanceof ValueGroup owner) {
-                        applyOwnerPayload(owner, payload);
-                    } else {
-                        target.fromData(payload);
-                    }
-                }
-                catch (Exception e) {
-                    LOGGER.warn("Failed to apply edit to film {} on {} at {}", filmId, branch, path, e);
-                }
-            }
-            TogetherServerNetwork.scheduleFilmSave(server, filmId, branch);
+    /** Clips extends ValueGroup but serializes as a list, including the empty timeline. */
+    static void applyEdit(BaseValue target, BaseType payload) {
+        if (payload == null) throw new IllegalArgumentException("Missing film edit payload");
+        if (target instanceof Clips clips) {
+            if (!payload.isList()) throw new IllegalArgumentException("Expected clip list");
+            clips.fromData(payload);
+        } else if (target instanceof ValueGroup owner) {
+            if (!payload.isMap()) throw new IllegalArgumentException("Expected value group");
+            applyOwnerPayload(owner, payload);
         } else {
-            /* A camera index the server's branch copy does not have means this player is editing
-             * a film that drifted away from the server's copy, so nothing they send can be stored.
-             * Handing them the branch copy heals that instead of dropping every edit silently. */
-            if (path != null && !path.isEmpty() && "camera".equals(path.get(0))) {
-                TogetherServerNetwork.syncFilmBranchState(server, player, filmId);
-            }
+            target.fromData(payload);
         }
     }
 
@@ -3724,9 +3748,6 @@ public class TogetherServerNetwork {
      * foreign keys are merged one by one.
      */
     private static void applyOwnerPayload(ValueGroup owner, BaseType payload) {
-        if (!payload.isMap()) {
-            return;
-        }
         MapType children = new MapType();
         MapType foreign = new MapType();
         for (String key : payload.asMap().keys()) {
@@ -3775,7 +3796,11 @@ public class TogetherServerNetwork {
             }
             String sentBranch = data.isReadable() ? data.readString(80) : "";
             data.release();
-            server.execute(() -> {
+            /* An undo can follow its edit in the same tick. Queue both through the same
+             * parser so the expected baseline has reached the branch before comparison. */
+            UUID session = TogetherWire.session(player);
+            FILM_IO_EXECUTOR.execute(() -> server.execute(() -> {
+                if (!TogetherWire.active(player, session)) return;
                 String branch = TogetherServerNetwork.playerBranch(filmId, player);
                 if (!sentBranch.isEmpty() && !sentBranch.equals(branch)) {
                     return;
@@ -3788,21 +3813,8 @@ public class TogetherServerNetwork {
                     return;
                 }
                 TogetherServerNetwork.applyUndoSync(server, player, filmId, changes);
-            });
+            }));
         });
-    }
-
-    /**
-     * Whether the server mirrors a sync path in its branch working copy. Replays and camera
-     * clips are both authoritative there: the clip lock of a camera clip has to survive on
-     * the server, or the guard would have nothing to compare a late edit against.
-     */
-    private static boolean isServerTracked(List<String> path) {
-        if (path == null || path.size() < 2) {
-            return false;
-        }
-        String root = path.get(0);
-        return "replays".equals(root) || "camera".equals(root);
     }
 
     private static void applyUndoSync(MinecraftServer server, ServerPlayerEntity player, String filmId, ArrayList<UndoChange> changes) {
@@ -3817,13 +3829,18 @@ public class TogetherServerNetwork {
         if (film != null) {
             for (UndoChange c : changes) {
                 BaseValue current;
-                if (!TogetherServerNetwork.isServerTracked(c.path) || (current = TogetherServerNetwork.resolveSyncTarget(film, c.path)) == null) continue;
+                if (!FilmSyncMetadata.tracked(c.path) || (current = TogetherServerNetwork.resolveSyncTarget(film, c.path)) == null) continue;
                 /* A rollback restoring state from before a lock was made would silently undo
                  * the locked content, so it is refused with an explanation rather than guessed at. */
                 String undoLock;
 
                 try {
                     BaseType undoData = DataStorageUtils.readFromBytes(c.data);
+                    if (FilmSyncMetadata.cameraTrack(c.path)
+                        && !ClipLockGuard.canReplaceCamera(film.camera, undoData, player.getUuid(), BbsOpManager.canManage(player))) {
+                        TogetherServerNetwork.rejectUndo(server, player, film, changes);
+                        return;
+                    }
                     if (!ClipLockGuard.canSyncCamera(player, filmId, branch, c.path, undoData)) {
                         TogetherServerNetwork.rejectUndo(server, player, film, changes);
                         return;
@@ -3842,6 +3859,8 @@ public class TogetherServerNetwork {
                 BaseType currentData = current.toData();
                 byte[] actual = DataStorageUtils.writeToBytes(currentData);
                 if (Arrays.equals(actual, c.expected)) continue;
+                if (FilmSyncMetadata.cameraTrack(c.path)
+                    && BaseType.equals(currentData, DataStorageUtils.readFromBytes(c.expected))) continue;
                 if (c.path.size() == 2 && "camera".equals(c.path.get(0))
                     && ClipLockGuard.sameClipContent(currentData, DataStorageUtils.readFromBytes(c.expected))) continue;
                 TogetherServerNetwork.rejectUndo(server, player, film, changes);
@@ -3850,7 +3869,7 @@ public class TogetherServerNetwork {
         }
         boolean dirty = false;
         for (UndoChange c : changes) {
-            boolean tracked = TogetherServerNetwork.isServerTracked(c.path);
+            boolean tracked = FilmSyncMetadata.tracked(c.path);
             BaseValue target = tracked && film != null ? TogetherServerNetwork.resolveSyncTarget(film, c.path) : null;
             if (tracked && target == null) {
                 /* Can't mirror an unresolvable path, but the other editors still need the
@@ -3881,7 +3900,7 @@ public class TogetherServerNetwork {
         for (UndoChange c : changes) {
             /* Only push back mirrored values; a film-level copy would overwrite state the
              * server never tracked. */
-            BaseValue value = TogetherServerNetwork.isServerTracked(c.path) ? TogetherServerNetwork.resolveSyncTarget(film, c.path) : null;
+            BaseValue value = FilmSyncMetadata.tracked(c.path) ? TogetherServerNetwork.resolveSyncTarget(film, c.path) : null;
             byte[] data = value == null ? null : DataStorageUtils.writeToBytes((BaseType)value.toData());
             current.add(data);
             if (data == null) continue;
