@@ -102,8 +102,10 @@ public final class FilmSnapshotServer {
         if (payload == null || !payload.isMap()) return;
         MapType data = payload.asMap();
         if (!ClipLockGuard.canWrite(player, film, branch, data)) return;
-        FilmBranchStore.setWorking(film, branch, data);
-        FilmBranchStore.save(film, branch);
+        /* A player's exit snapshot is also a whole-film save from a possibly stale copy.
+         * Merge it into the working copy instead of replacing collaborators' edits. */
+        MapType merged = TogetherServerNetwork.mergeAndSaveFilm(player, film, branch, data);
+        if (merged == null) return;
         if (recording) {
             BASELINES.put(key, now);
             return;
@@ -112,7 +114,7 @@ public final class FilmSnapshotServer {
         for (var editor : EDITORS.entrySet()) {
             if (film.equals(editor.getValue()) && branch.equals(FilmBranchStore.branchOf(film, editor.getKey()))) return;
         }
-        TogetherServerNetwork.broadcastFilmSaved(server, film, branch, data);
+        TogetherServerNetwork.broadcastFilmSaved(server, film, branch, merged);
     }
 
     public static void leave(UUID player) {

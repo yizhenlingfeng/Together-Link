@@ -49,7 +49,6 @@ import mchorse.bbs_mod.data.types.MapType;
 import mchorse.bbs_mod.film.Film;
 import mchorse.bbs_mod.film.replays.Replay;
 import mchorse.bbs_mod.film.replays.tracks.TrackId;
-import mchorse.bbs_mod.forms.FormUtils;
 import mchorse.bbs_mod.network.IBufferReceiver;
 import mchorse.bbs_mod.settings.values.base.BaseValue;
 import mchorse.bbs_mod.settings.values.base.BaseValueGroup;
@@ -57,7 +56,6 @@ import mchorse.bbs_mod.settings.values.base.BaseValueGroup;
 import mchorse.bbs_mod.settings.values.core.ValueGroup;
 import mchorse.bbs_mod.settings.values.core.ValueList;
 import mchorse.bbs_mod.utils.colors.Colors;
-import mchorse.bbs_mod.utils.keyframes.KeyframeChannel;
 
 import mchorse.bbs_mod.utils.clips.Clip;
 import mchorse.bbs_mod.utils.clips.Clips;
@@ -139,6 +137,10 @@ public class TogetherServerNetwork {
     public static final Identifier SERVER_PLAYER_COLOR = Identifier.of("bbs_together", "s_player_color");
     public static final Identifier SERVER_CURSOR_POSITION = Identifier.of("bbs_together", "s_cursor_position");
     public static final Identifier SERVER_KEYFRAME_EDIT_FOCUS = Identifier.of("bbs_together", "s_keyframe_edit_focus");
+    /** Player's open keyframe-editor clip (timeline avatar source, independent of edit locks). */
+    public static final Identifier SERVER_CLIP_EDITOR_FOCUS = Identifier.of("bbs_together", "s_clip_editor_focus");
+    /** Film editor snapshot: film id, count, then (uuid, name, clip index) per editor. */
+    public static final Identifier CLIENT_CLIP_EDITORS = Identifier.of("bbs_together", "c_clip_editors");
     public static final Identifier SERVER_FILM_SELECTION = Identifier.of("bbs_together", "s_film_selection");
     public static final Identifier SERVER_REPLAY_SELECTION = Identifier.of("bbs_together", "s_replay_selection");
     public static final Identifier SERVER_REPLAY_FORM_LOCK = Identifier.of("bbs_together", "s_replay_form_lock");
@@ -148,7 +150,7 @@ public class TogetherServerNetwork {
     public static final Identifier SERVER_CONSENT_REVOKE = Identifier.of("bbs_together", "s_consent_revoke");
     public static final Identifier CLIENT_HELLO = Identifier.of("bbs_together", "c_hello");
     public static final String FILM_CREATE_KEY = "together_create";
-    public static final int PROTOCOL_VERSION = 9;
+    public static final int PROTOCOL_VERSION = 10;
 
     public static final Identifier SERVER_ASSET_RESYNC = Identifier.of("bbs_together", "s_asset_resync");
     public static final Identifier SERVER_FILM_SCREEN = Identifier.of("bbs_together", "s_film_screen");
@@ -223,7 +225,21 @@ public class TogetherServerNetwork {
                 return size() > FILM_SNAPSHOT_CACHE_MAX;
             }
         });
+    /** The film each player last received in full, keyed by uuid\tfilm\tbranch.  It is the base
+     *  of the save three-way merge, so a late save cannot undo edits made by collaborators. */
+    private static final int FILM_BASELINE_CACHE_MAX = 256;
+    private static final Map<String, Film> playerFilmBaselines = Collections.synchronizedMap(
+        new LinkedHashMap<String, Film>(64, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, Film> eldest) {
+                return size() > FILM_BASELINE_CACHE_MAX;
+            }
+        });
+    /** Serializes merge+persist of a branch between manager SAVE and the Together save packet. */
+    private static final Object FILM_SAVE_MERGE_LOCK = new Object();
     private static final ConcurrentHashMap<UUID, CursorData> playerCursors = new ConcurrentHashMap();
+    /** Player -> open keyframe-editor clip (timeline avatar source). */
+    private static final ConcurrentHashMap<UUID, ClipEditorFocus> playerClipEditors = new ConcurrentHashMap();
     private static final ConcurrentHashMap<UUID, CommitSelection> playerCommitSelections = new ConcurrentHashMap();
     private static final ConcurrentHashMap<UUID, FormLockData> playerFormLocks = new ConcurrentHashMap();
     private static final Map<ServerPlayerEntity, AssetSendQueue> assetSendQueues = new ConcurrentHashMap<>();
@@ -357,6 +373,70 @@ public class TogetherServerNetwork {
         FilmBranchStore.save(filmId, branch);
     }
 
+    private static String playerBaselineKey(UUID playerId, String filmId, String branch) {
+        return playerId + "\t" + filmId + "\t" + branch;
+    }
+
+    /** Remember the complete film that was just sent to a player, to use as the save-merge base. */
+    public static void recordPlayerFilmBaseline(ServerPlayerEntity player, String filmId, String branch, MapType data) {
+        if (player == null || filmId == null || filmId.isEmpty() || branch == null || data == null) return;
+        try {
+            Film film = new Film();
+            film.fromData(data);
+            playerFilmBaselines.put(playerBaselineKey(player.getUuid(), filmId, branch), film);
+        } catch (RuntimeException e) {
+            LOGGER.warn("[BBSTogether] Could not record the film baseline for {} / {}: {}", filmId, player.getUuid(), e);
+        }
+    }
+
+    /** Apply an accepted edit to a player's known film, keeping the baseline in step with deltas. */
+    private static void applyPlayerFilmBaselineDelta(ServerPlayerEntity player, String filmId, String branch, List<String> path, BaseType payload) {
+        if (player == null) return;
+        Film baseline = playerFilmBaselines.get(playerBaselineKey(player.getUuid(), filmId, branch));
+        if (baseline == null) return;
+        try {
+            BaseValue target = resolveSyncTarget(baseline, path);
+            if (target != null) {
+                applyEdit(target, payload);
+            }
+        } catch (RuntimeException e) {
+            LOGGER.warn("[BBSTogether] Could not update the film baseline for {} / {}: {}", filmId, player.getUuid(), e);
+        }
+    }
+
+    private static MapType getPlayerFilmBaseline(UUID playerId, String filmId, String branch) {
+        Film baseline = playerFilmBaselines.get(playerBaselineKey(playerId, filmId, branch));
+        return baseline == null ? null : baseline.toData().asMap();
+    }
+
+    /**
+     * Merge a full film save into the branch working copy and persist the result. Both BBS'
+     * manager SAVE and the Together save packet arrive here, on the server thread, so a save
+     * running slightly behind the other player's edit cannot wipe that edit out.
+     */
+    public static MapType mergeAndSaveFilm(ServerPlayerEntity player, String filmId, String branch, MapType incoming) {
+        if (player == null || filmId == null || filmId.isEmpty() || branch == null || incoming == null) return null;
+        synchronized (FILM_SAVE_MERGE_LOCK) {
+            MapType stored = FilmBranchStore.workingData(filmId, branch);
+            if (stored == null) return null;
+            MapType base = getPlayerFilmBaseline(player.getUuid(), filmId, branch);
+            if (base == null) {
+                MapType cached = lastSavedFilmSnapshots.get(branchKey(filmId, branch));
+                if (cached != null) base = (MapType) cached.copy();
+            }
+            MapType merged = FilmSaveMerge.merge(base, incoming, stored, BbsOpManager.canManage(player), player.getUuid());
+            /* FilmBranchStore.save writes the main BBS file for the default branch; keep
+             * FilmLoadQuietMixin from intercepting that write again as an incoming save. */
+            boolean branchSave = FilmLoadContext.beginBranchSave();
+            try {
+                saveBranchNow(filmId, branch, merged);
+            } finally {
+                if (branchSave) FilmLoadContext.endBranchSave();
+            }
+            return merged;
+        }
+    }
+
     private static void sendFilmBranchState(MinecraftServer server, ServerPlayerEntity player, String filmId) {
         if (filmId == null || filmId.isEmpty()) {
             return;
@@ -417,7 +497,10 @@ public class TogetherServerNetwork {
     private static void sendFilmBranchStateTo(MinecraftServer server, ServerPlayerEntity player, String filmId, String branch, MapType data) {
         String previous = playerBranch(filmId, player);
         FilmTransferServer.offer(server, player, FilmTransferOffer.Purpose.BRANCH, filmId, branch, "", null, data,
-            () -> previous.equals(playerBranch(filmId, player)), () -> markBranchStateDelivered(player, filmId, branch));
+            () -> previous.equals(playerBranch(filmId, player)), () -> {
+                markBranchStateDelivered(player, filmId, branch);
+                recordPlayerFilmBaseline(player, filmId, branch, data);
+            });
     }
 
     static void offerFilmOpen(MinecraftServer server, ServerPlayerEntity player, String filmId, UUID request, boolean copy) {
@@ -433,9 +516,13 @@ public class TogetherServerNetwork {
         } finally {
             FilmLoadContext.clear();
         }
+        MapType data = film == null ? null : film.toData().asMap();
         FilmTransferServer.offer(server, player, copy ? FilmTransferOffer.Purpose.COPY : FilmTransferOffer.Purpose.OPEN,
-            filmId, branch, "", request, film == null ? null : film.toData().asMap(),
-            () -> branch.equals(playerBranch(filmId, player)), () -> markBranchStateDelivered(player, filmId, branch));
+            filmId, branch, "", request, data,
+            () -> branch.equals(playerBranch(filmId, player)), () -> {
+                markBranchStateDelivered(player, filmId, branch);
+                recordPlayerFilmBaseline(player, filmId, branch, data);
+            });
     }
 
     /** Deliver one branch's complete film to a player, whichever branch that player is on. */
@@ -526,6 +613,7 @@ public class TogetherServerNetwork {
         TogetherServerNetworking.register((Identifier)SERVER_PLAYER_COLOR, (server, player, handler, buf, resp) -> TogetherServerNetwork.handlePlayerColor(server, player, buf));
         TogetherServerNetworking.register((Identifier)SERVER_CURSOR_POSITION, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleCursorPosition(server, player, buf));
         TogetherServerNetworking.register((Identifier)SERVER_KEYFRAME_EDIT_FOCUS, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleKeyframeEditFocus(server, player, buf));
+        TogetherServerNetworking.register((Identifier)SERVER_CLIP_EDITOR_FOCUS, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleClipEditorFocus(server, player, buf));
         TogetherServerNetworking.register((Identifier)SERVER_FILM_SELECTION, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleFilmSelection(server, player, buf));
         TogetherServerNetworking.register((Identifier)SERVER_REPLAY_SELECTION, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleReplaySelection(server, player, buf));
         TogetherServerNetworking.register((Identifier)SERVER_REPLAY_FORM_LOCK, (server, player, handler, buf, resp) -> TogetherServerNetwork.handleReplayFormLock(server, player, buf));
@@ -636,6 +724,7 @@ public class TogetherServerNetwork {
         playerInFilmScreen.clear();
         deletedFilmIds.clear();
         lastSavedFilmSnapshots.clear();
+        playerFilmBaselines.clear();
         FilmCommitStore.unload();
         FilmBranchStore.unload();
         synchronized (playerReplaySelections) {
@@ -739,6 +828,7 @@ public class TogetherServerNetwork {
             UUID uuid = player.getUuid();
             CoopSessionManager.onDisconnect(uuid, server);
             ClipLockGuard.forgetPlayer(server, uuid);
+            ClipEditorFocus goneEditor = playerClipEditors.remove(uuid);
             synchronized (playerReplaySelections) {
                 playerReplaySelections.remove(uuid);
             }
@@ -759,6 +849,9 @@ public class TogetherServerNetwork {
             playerOwnedAssets.remove(uuid);
             lastBranchStateSent.remove(uuid);
             lastBranchStateAt.remove(uuid);
+            synchronized (playerFilmBaselines) {
+                playerFilmBaselines.keySet().removeIf(key -> key.startsWith(uuid + "\t"));
+            }
             assetManifests.remove(player);
             AssetSendQueue queue = assetSendQueues.remove(player);
             if (queue != null) queue.pending.clear();
@@ -775,6 +868,9 @@ public class TogetherServerNetwork {
                 }
                 if (goneScreenFilm != null && !goneScreenFilm.equals(goneEditingFilm)) {
                     TogetherServerNetwork.broadcastPlayerCommitPositions(server, goneScreenFilm);
+                }
+                if (goneEditor != null) {
+                    TogetherServerNetwork.broadcastClipEditors(server, goneEditor.filmId);
                 }
                 if (formLock != null) {
                     TogetherServerNetwork.broadcastReplayFormLocks(server, formLock.filmId);
@@ -824,9 +920,13 @@ public class TogetherServerNetwork {
                 server.execute(() -> {
                     playerEditingFilm.remove(leaver, clearFilmId);
                     playerCursors.remove(leaver);
+                    ClipEditorFocus goneEditor = playerClipEditors.remove(leaver);
                     ClipLockGuard.forgetPlayer(server, leaver);
                     TogetherServerNetwork.broadcastFilmSelections(server);
                     TogetherServerNetwork.together_broadcastCursorSnapshot(server, clearFilmId);
+                    if (goneEditor != null) {
+                        TogetherServerNetwork.broadcastClipEditors(server, goneEditor.filmId);
+                    }
                 });
                 return;
             }
@@ -848,6 +948,11 @@ public class TogetherServerNetwork {
         boolean leaving = editorType < 0;
         server.execute(() -> {
             playerEditingFilm.put(player.getUuid(), filmId);
+            ClipEditorFocus previousEditor = playerClipEditors.get(player.getUuid());
+            if (previousEditor != null && !previousEditor.filmId.equals(filmId)) {
+                playerClipEditors.remove(player.getUuid());
+                TogetherServerNetwork.broadcastClipEditors(server, previousEditor.filmId);
+            }
             ClipLockGuard.trackCursor(player.getUuid(), editorType);
             if (leaving) {
                 playerCursors.remove(player.getUuid());
@@ -888,6 +993,70 @@ public class TogetherServerNetwork {
         server.execute(() -> ClipLockGuard.trackKeyframeFocus(player.getUuid(), filmId, TogetherServerNetwork.playerBranch(filmId, player), clipIndex));
     }
 
+    /** Updates a player's open keyframe editor; an empty film id or negative index clears it. */
+    private static void handleClipEditorFocus(MinecraftServer server, ServerPlayerEntity player, PacketByteBuf buf) {
+        String filmId = buf.readString();
+        int clipIndex = buf.readInt();
+        server.execute(() -> {
+            UUID uuid = player.getUuid();
+            ClipEditorFocus previous = playerClipEditors.get(uuid);
+            String oldFilm = previous == null ? null : previous.filmId;
+            String newFilm = (filmId == null || filmId.isEmpty() || clipIndex < 0) ? null : filmId;
+            if (newFilm == null) {
+                playerClipEditors.remove(uuid);
+            } else {
+                playerClipEditors.put(uuid, new ClipEditorFocus(uuid, newFilm, clipIndex));
+            }
+            if (oldFilm != null && !oldFilm.equals(newFilm)) {
+                TogetherServerNetwork.broadcastClipEditors(server, oldFilm);
+            }
+            if (newFilm != null) {
+                TogetherServerNetwork.broadcastClipEditors(server, newFilm);
+            }
+        });
+    }
+
+    /** Sends a film's editor snapshot to its viewers, keeping only editors on the viewer's branch. */
+    static void broadcastClipEditors(MinecraftServer server, String filmId) {
+        if (server == null || filmId == null || filmId.isEmpty()) {
+            return;
+        }
+        for (ServerPlayerEntity recipient : server.getPlayerManager().getPlayerList()) {
+            UUID recipientId = recipient.getUuid();
+            String recipientFilm = playerEditingFilm.get(recipientId);
+            if (recipientFilm == null) {
+                CursorData ownCursor = playerCursors.get(recipientId);
+                recipientFilm = ownCursor == null ? null : ownCursor.filmId;
+            }
+            if (!filmId.equals(recipientFilm)) {
+                continue;
+            }
+            ArrayList<ClipEditorFocus> entries = new ArrayList<>();
+            for (Map.Entry<UUID, ClipEditorFocus> entry : playerClipEditors.entrySet()) {
+                ClipEditorFocus focus = entry.getValue();
+                if (!filmId.equals(focus.filmId) || !TogetherServerNetwork.sameBranch(filmId, recipientId, entry.getKey())) {
+                    continue;
+                }
+                if (server.getPlayerManager().getPlayer(entry.getKey()) == null) {
+                    continue;
+                }
+                entries.add(focus);
+            }
+            PacketByteBuf out = PacketByteBufs.create();
+            out.writeString(filmId);
+            out.writeInt(entries.size());
+            for (int i = 0; i < entries.size(); ++i) {
+                ClipEditorFocus focus = entries.get(i);
+                ServerPlayerEntity editor = server.getPlayerManager().getPlayer(focus.playerId);
+                out.writeUuid(focus.playerId);
+                out.writeString(PlayerCompat.name(editor.getGameProfile()));
+                out.writeInt(focus.clipIndex);
+            }
+            TogetherServerNetwork.sendChunked(recipient, CLIENT_CLIP_EDITORS, out);
+            out.release();
+        }
+    }
+
     private static void broadcastCursorRemoval(MinecraftServer server, String filmId, UUID gone) {
         for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
             String otherFilm;
@@ -911,6 +1080,7 @@ public class TogetherServerNetwork {
         server.execute(() -> {
             if (filmId.isEmpty()) {
                 String goneFilm = playerEditingFilm.remove(player.getUuid());
+                ClipEditorFocus goneEditor = playerClipEditors.remove(player.getUuid());
                 lastBranchStateSent.remove(player.getUuid());
                 lastBranchStateAt.remove(player.getUuid());
                 CommitSelection gone = playerCommitSelections.remove(player.getUuid());
@@ -920,11 +1090,20 @@ public class TogetherServerNetwork {
                 if (goneFilm != null) {
                     TogetherServerNetwork.broadcastPlayerCommitPositions(server, goneFilm);
                 }
+                if (goneEditor != null) {
+                    TogetherServerNetwork.broadcastClipEditors(server, goneEditor.filmId);
+                }
             } else {
                 playerEditingFilm.put(player.getUuid(), filmId);
+                ClipEditorFocus previousEditor = playerClipEditors.get(player.getUuid());
+                if (previousEditor != null && !previousEditor.filmId.equals(filmId)) {
+                    playerClipEditors.remove(player.getUuid());
+                    TogetherServerNetwork.broadcastClipEditors(server, previousEditor.filmId);
+                }
                 /* The manager load that just opened this film may already have delivered the
                  * branch content; only refresh the branch label and commit graph then. */
                 TogetherServerNetwork.syncFilmBranchState(server, player, filmId);
+                TogetherServerNetwork.broadcastClipEditors(server, filmId);
             }
             TogetherServerNetwork.broadcastFilmSelections(server);
             if (!filmId.isEmpty()) {
@@ -2054,7 +2233,7 @@ public class TogetherServerNetwork {
 
     public static void offerSavedFilm(MinecraftServer server, ServerPlayerEntity recipient, String filmId, String branch, MapType filmData) {
         FilmTransferServer.offer(server, recipient, FilmTransferOffer.Purpose.SAVE, filmId, branch, "", null, filmData,
-            () -> branch.equals(playerBranch(filmId, recipient)), () -> {});
+            () -> branch.equals(playerBranch(filmId, recipient)), () -> recordPlayerFilmBaseline(recipient, filmId, branch, filmData));
     }
 
     public static void broadcastFilmSaved(MinecraftServer server, String filmId, String branch, MapType filmData) {
@@ -2093,7 +2272,6 @@ public class TogetherServerNetwork {
                 return;
             }
             UUID playerId = player.getUuid();
-            boolean canManage = BbsOpManager.canManage(player);
             UUID session = TogetherWire.session(player);
             FILM_IO_EXECUTOR.execute(() -> {
                 if (!TogetherWire.active(player, session)) return;
@@ -2106,45 +2284,36 @@ public class TogetherServerNetwork {
                     LOGGER.warn("Invalid save for film {} from {}", filmId, playerId, e);
                     return;
                 }
-                /* A preceding edit was parsed here but is applied on the server thread.
-                 * Resolve the save there in FIFO order before reading the working camera.
-                 * Only the I/O worker waits, never the game thread. */
-                String branch;
-                try {
-                    branch = server.submit(() -> {
-                        if (!TogetherWire.active(player, session)) return null;
-                        String current = playerBranch(filmId, playerId);
-                        return FilmWriteGuard.canWrite(player, filmId, current) ? current : null;
-                    }).get(30, TimeUnit.SECONDS);
-                } catch (Exception e) {
-                    if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-                    LOGGER.warn("Could not resolve the save branch for film {}", filmId, e);
-                    return;
-                }
-                if (branch == null || !TogetherWire.active(player, session)) return;
-                if (!sentBranch.isEmpty() && !sentBranch.equals(branch)) {
-                    LOGGER.warn("[BBSTogether] Drop save from stale branch player=" + playerId + " film=" + filmId + " sent=" + sentBranch + " current=" + branch);
-                    return;
-                }
-                String key = TogetherServerNetwork.branchKey(filmId, branch);
-                Film stored = FilmBranchStore.working(filmId, branch);
-                MapType cached = lastSavedFilmSnapshots.get(key);
-                MapType before = cached != null ? cached : stored.toData().asMap();
-                mergeFilms(stored, incomingFilm, canManage);
-                MapType merged = stored.toData().asMap();
-                List<String> clips = collectChangedClips(before, merged);
-                int replayCount = stored.replays.getList().size();
-                saveBranchNow(filmId, branch, merged);
-                lastSavedFilmSnapshots.put(key, merged);
-
+                MapType incomingData = incomingFilm.toData().asMap();
+                /* Parse on the I/O worker but merge/save on the server thread, in the same
+                 * queue as deltas, so a save never merges against a working copy that an
+                 * already dispatched edit is about to change. */
                 server.execute(() -> {
                     ServerPlayerEntity online = server.getPlayerManager().getPlayer(playerId);
                     if (online != player || !TogetherWire.active(player, session)) return;
-                    if (TogetherServerNetwork.denyLockedFilm(server, online, filmId)) {
+                    String branch = playerBranch(filmId, playerId);
+                    if (!FilmWriteGuard.canWrite(player, filmId, branch)) return;
+                    if (!sentBranch.isEmpty() && !sentBranch.equals(branch)) {
+                        LOGGER.warn("[BBSTogether] Drop save from stale branch player=" + playerId + " film=" + filmId + " sent=" + sentBranch + " current=" + branch);
                         return;
                     }
+                    String key = TogetherServerNetwork.branchKey(filmId, branch);
+                    MapType cached = lastSavedFilmSnapshots.get(key);
+                    MapType storedData = FilmBranchStore.workingData(filmId, branch);
+                    if (storedData == null) return;
+                    MapType before = cached != null ? cached : storedData;
+                    if (!ClipLockGuard.canWrite(player, filmId, branch, incomingData)) return;
+                    MapType merged = mergeAndSaveFilm(player, filmId, branch, incomingData);
+                    if (merged == null) return;
+                    lastSavedFilmSnapshots.put(key, merged);
+                    List<String> clips = collectChangedClips(before, merged);
+                    Film currentFilm = FilmBranchStore.working(filmId, branch);
+                    int replayCount = currentFilm == null ? 0 : currentFilm.replays.getList().size();
                     if (replayCount == 0 && !incomingFilm.replays.getList().isEmpty()) {
                         LOGGER.warn("Saved film {} on {} without its incoming replays from {}", filmId, branch, playerId);
+                    }
+                    if (TogetherServerNetwork.denyLockedFilm(server, online, filmId)) {
+                        return;
                     }
                     playerEditingFilm.put(playerId, filmId);
                     AtomicBoolean pending = filmSaveDirty.get(key);
@@ -3331,6 +3500,9 @@ public class TogetherServerNetwork {
         synchronized (lastSavedFilmSnapshots) {
             lastSavedFilmSnapshots.keySet().removeIf(key -> key.startsWith(filmId + "\t"));
         }
+        synchronized (playerFilmBaselines) {
+            playerFilmBaselines.keySet().removeIf(key -> key.contains("\t" + filmId + "\t"));
+        }
         filmSaveDirty.keySet().removeIf(key -> key.startsWith(filmId + "\t"));
         filmSaveFirstDirty.keySet().removeIf(key -> key.startsWith(filmId + "\t"));
 
@@ -3382,6 +3554,7 @@ public class TogetherServerNetwork {
         broadcastCommitSelections(server, newId);
 
         renameBranchKeys(lastSavedFilmSnapshots, oldId, newId);
+        renamePlayerFilmBaselines(oldId, newId);
         renameBranchKeys(filmSaveDirty, oldId, newId);
         renameBranchKeys(filmSaveFirstDirty, oldId, newId);
 
@@ -3470,6 +3643,21 @@ public class TogetherServerNetwork {
         }
     }
 
+    private static void renamePlayerFilmBaselines(String oldId, String newId) {
+        synchronized (playerFilmBaselines) {
+            ArrayList<String> keys = new ArrayList<String>(playerFilmBaselines.keySet());
+            String match = "\t" + oldId + "\t";
+            String replacement = "\t" + newId + "\t";
+            for (String key : keys) {
+                int first = key.indexOf('\t');
+                if (first < 0 || !key.startsWith(match, first)) continue;
+                Film film = playerFilmBaselines.remove(key);
+                if (film == null) continue;
+                playerFilmBaselines.put(key.substring(0, first) + replacement + key.substring(first + match.length()), film);
+            }
+        }
+    }
+
     private static void handleFilmListChanged(MinecraftServer server, ServerPlayerEntity player, PacketByteBuf buf) {
         server.execute(() -> broadcastFilmListChanged(server, player));
     }
@@ -3479,43 +3667,6 @@ public class TogetherServerNetwork {
             if (!other.getUuid().equals(sender.getUuid())) {
                 TogetherServerNetworking.send(other, CLIENT_FILM_LIST_CHANGED, PacketByteBufs.create());
             }
-        }
-    }
-
-    private static void mergeFilms(Film stored, Film incoming, boolean canManageLocks) {
-        List<Replay> storedReplays = stored.replays.getList();
-        List<Replay> incomingReplays = incoming.replays.getList();
-        for (int i = 0; i < incomingReplays.size(); ++i) {
-            Replay incomingReplay = incomingReplays.get(i);
-            if (i >= storedReplays.size()) {
-                /* A full save must not carry lock records into a replay the saver just created. */
-                if (!canManageLocks) {
-                    KeyframeLockGuard.stripLocks(incomingReplay);
-                }
-                stored.replays.add(incomingReplay);
-                continue;
-            }
-            Replay storedReplay = storedReplays.get(i);
-            for (KeyframeChannel<?> keyframeChannel : incomingReplay.keyframes.getChannels()) {
-                BaseValue storedVal = storedReplay.keyframes.get(keyframeChannel.getId());
-                if (!(storedVal instanceof KeyframeChannel<?> storedCh)) continue;
-                if (KeyframeLockData.locksChannel(storedReplay, storedCh.getId())) continue;
-                if (keyframeChannel.getKeyframes().size() <= storedCh.getKeyframes().size()) continue;
-                storedCh.fromData(keyframeChannel.toData());
-            }
-            for (var entry : incomingReplay.properties.tracks.entrySet()) {
-                KeyframeChannel<?> inCh = entry.getValue();
-                KeyframeChannel<?> storedCh = storedReplay.properties.get(entry.getKey());
-                if (storedCh == null) {
-                    storedReplay.properties.put(entry.getKey(), inCh);
-                    continue;
-                }
-                if (KeyframeLockData.locksChannel(storedReplay, storedCh.getId())) continue;
-                if (inCh.getKeyframes().size() <= storedCh.getKeyframes().size()) continue;
-                storedCh.fromData(inCh.toData());
-            }
-            if (incomingReplay.form.get() == null) continue;
-            storedReplay.form.set(FormUtils.copy(incomingReplay.form.get()));
         }
     }
 
@@ -3675,6 +3826,7 @@ public class TogetherServerNetwork {
             TogetherServerNetwork.rejectKeyframeSync(player, filmId, branch, path);
             return;
         }
+        boolean applied = false;
         if (FilmSyncMetadata.tracked(path)) {
             Film film = FilmBranchStore.working(filmId, branch);
             if (film == null) return;
@@ -3694,8 +3846,12 @@ public class TogetherServerNetwork {
                     LOGGER.warn("Failed to apply edit to film {} on {} at {}", filmId, branch, path, e);
                     return;
                 }
+                applied = true;
                 TogetherServerNetwork.scheduleFilmSave(server, filmId, branch);
             }
+        }
+        if (applied) {
+            applyPlayerFilmBaselineDelta(player, filmId, branch, path, payload);
         }
         playerEditingFilm.put(playerId, filmId);
         FilmSyncMetadata metadata = new FilmSyncMetadata(filmId, branch, path);
@@ -3703,6 +3859,9 @@ public class TogetherServerNetwork {
             ServerPlayerEntity other;
             if (!entry.getValue().equals(filmId) || (entry.getKey().equals(playerId) && !echoAutomaticLock) || (other = server.getPlayerManager().getPlayer(entry.getKey())) == null || !TogetherServerNetwork.playerBranch(filmId, other).equals(branch)) continue;
             TogetherServerNetwork.crusherFor(other).sendGuarded(other, CLIENT_FILM_DATA_SYNC, bytes, metadata::writeToClient);
+            if (applied && !entry.getKey().equals(playerId)) {
+                applyPlayerFilmBaselineDelta(other, filmId, branch, path, payload);
+            }
         }
     }
 
@@ -3976,6 +4135,7 @@ public class TogetherServerNetwork {
             TogetherServerNetwork.sendChunked((ServerPlayerEntity)recipient, CLIENT_CURSOR_POSITIONS, out);
             out.release();
         }
+        TogetherServerNetwork.broadcastClipEditors(server, filmId);
     }
 
     private static final class HashCacheEntry {
@@ -4015,6 +4175,19 @@ public class TogetherServerNetwork {
             this.row = row;
             this.selectedIndices = selected;
             this.playheadTick = playheadTick;
+        }
+    }
+
+    /** One player's open keyframe-editor clip, the avatar source for the timeline. */
+    private static class ClipEditorFocus {
+        final UUID playerId;
+        final String filmId;
+        final int clipIndex;
+
+        ClipEditorFocus(UUID playerId, String filmId, int clipIndex) {
+            this.playerId = playerId;
+            this.filmId = filmId;
+            this.clipIndex = clipIndex;
         }
     }
 

@@ -1,10 +1,14 @@
 package mchorse.bbs_together.mixin;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import mchorse.bbs_mod.data.DataToString;
 import mchorse.bbs_mod.data.types.MapType;
+import mchorse.bbs_mod.film.Film;
 import mchorse.bbs_mod.graphics.window.Window;
 import mchorse.bbs_mod.resources.Link;
 import mchorse.bbs_mod.ui.film.IUIClipsDelegate;
@@ -12,6 +16,7 @@ import mchorse.bbs_mod.ui.film.UIClips;
 import mchorse.bbs_mod.ui.framework.UIContext;
 import mchorse.bbs_mod.ui.utils.context.ContextMenuManager;
 import mchorse.bbs_mod.ui.utils.Area;
+import mchorse.bbs_mod.ui.utils.renderers.TimelineRulerRenderer;
 import mchorse.bbs_mod.ui.utils.icons.Icon;
 import mchorse.bbs_mod.ui.utils.icons.Icons;
 import mchorse.bbs_mod.utils.clips.Clip;
@@ -20,6 +25,7 @@ import mchorse.bbs_together.bbsop.BbsOpClientState;
 import mchorse.bbs_together.bbsop.ReadOnlyOverlay;
 import mchorse.bbs_together.locks.ClipLockClient;
 import mchorse.bbs_together.network.TogetherClientNetwork;
+import mchorse.bbs_together.ui.UIPlayerFaceRenderer;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import org.spongepowered.asm.mixin.Mixin;
@@ -197,6 +203,119 @@ public class UIClipsMixin {
         finally
         {
             context.batcher.unclip(context);
+        }
+    }
+
+    /**
+     * Draws the face of every player with a clip's keyframe editor open at the tail of that
+     * clip's bar, or pinned to the visible right edge when the tail is scrolled out of view.
+     * Several editors are laid out side by side inside one 1px blue frame, right-aligned.
+     */
+    @Inject(method={"render"}, at={@At("TAIL")}, remap=false)
+    private void together$renderClipEditors(UIContext context, CallbackInfo ci)
+    {
+        UIClips self = (UIClips) (Object) this;
+
+        if (self.getClips() == null || self.hasEmbeddedView() || TogetherClientNetwork.clipEditors.isEmpty())
+        {
+            return;
+        }
+
+        Film film = this.delegate.getFilm();
+
+        if (film == null)
+        {
+            return;
+        }
+
+        Map<UUID, TogetherClientNetwork.ClipEditor> editors = TogetherClientNetwork.clipEditors.get(film.getId());
+
+        if (editors == null || editors.isEmpty())
+        {
+            return;
+        }
+
+        List<Clip> clips = self.getClips().get();
+
+        if (clips.isEmpty())
+        {
+            return;
+        }
+
+        Map<Integer, List<TogetherClientNetwork.ClipEditor>> byClip = new HashMap<>();
+
+        for (TogetherClientNetwork.ClipEditor editor : editors.values())
+        {
+            if (editor == null || editor.clipIndex < 0 || editor.clipIndex >= clips.size())
+            {
+                continue;
+            }
+
+            byClip.computeIfAbsent(editor.clipIndex, (key) -> new ArrayList<>()).add(editor);
+        }
+
+        if (byClip.isEmpty())
+        {
+            return;
+        }
+
+        int h = this.getLayerHeight();
+        int viewLeft = self.vertical.area.x;
+        int viewRight = self.vertical.area.ex();
+        int viewTop = TimelineRulerRenderer.getRulerBottom(self.area);
+        int viewBottom = self.vertical.area.ey();
+
+        for (Map.Entry<Integer, List<TogetherClientNetwork.ClipEditor>> entry : byClip.entrySet())
+        {
+            Clip clip = clips.get(entry.getKey());
+            int x = self.toGraphX(clip.tick.get());
+            int y = self.toLayerY(clip.layer.get());
+            int x2 = Math.max(x + 2, self.toGraphX(clip.tick.get() + clip.duration.get()));
+            int top = y + 1;
+            int bottom = y + h - 1;
+
+            if (bottom <= viewTop || top >= viewBottom || x2 <= viewLeft || x > viewRight)
+            {
+                continue;
+            }
+
+            /* Visible part of the bar, also the scissor for the faces. */
+            int clipLeft = Math.max(x, viewLeft);
+            int clipRight = Math.min(x2, viewRight);
+            int clipTop = Math.max(top, viewTop);
+            int clipBottom = Math.min(bottom, viewBottom);
+            /* About 60% of the layer height, never taller than the bar. */
+            int avatarSize = Math.max(4, Math.min(16, Math.round(h * 0.6F)));
+            avatarSize = Math.min(avatarSize, Math.max(4, bottom - top - 2));
+            int avatarY = (top + bottom - avatarSize) / 2;
+            int gap = 1;
+            List<TogetherClientNetwork.ClipEditor> row = entry.getValue();
+
+            row.sort(Comparator.comparing((TogetherClientNetwork.ClipEditor e) -> e.name == null ? "" : e.name, String.CASE_INSENSITIVE_ORDER)
+                .thenComparing((e) -> e.uuid == null ? "" : e.uuid.toString()));
+
+            int rowWidth = row.size() * avatarSize + (row.size() - 1) * gap;
+            int rowLeft = Math.max(clipLeft + 1, clipRight - 1 - rowWidth);
+
+            context.batcher.clipBox(clipLeft, clipTop, clipRight, clipBottom, context);
+
+            try
+            {
+                /* One plate supplies the blue outline and, through the gaps, the dividers. */
+                context.batcher.box(rowLeft - 1, avatarY - 1, rowLeft + rowWidth + 1, avatarY + avatarSize + 1, 0xFF4C9CFF);
+
+                int px = rowLeft;
+
+                for (TogetherClientNetwork.ClipEditor editor : row)
+                {
+                    UIPlayerFaceRenderer.draw(context.batcher, editor.name, editor.uuid, px, avatarY, avatarSize);
+                    px += avatarSize + gap;
+                }
+            }
+            finally
+            {
+                context.batcher.unclip(context);
+            }
         }
     }
 

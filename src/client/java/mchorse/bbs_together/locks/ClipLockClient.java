@@ -147,6 +147,9 @@ public final class ClipLockClient
      */
     public static void syncEditSession(Film film, int index)
     {
+        /* Timeline avatar source; sent regardless of the edit-lock setting. */
+        TogetherClientNetwork.sendClipEditorFocusIfChanged(film == null ? null : film.getId(), film == null ? -1 : index);
+
         if (film == null || film.camera == null || !editLockActive())
         {
             clearEditSession();

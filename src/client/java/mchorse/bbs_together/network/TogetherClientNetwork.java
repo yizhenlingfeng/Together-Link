@@ -115,6 +115,8 @@ public class TogetherClientNetwork {
     private static final Map<String, String> lastReportedSha1 = new HashMap<>();
     public static final ConcurrentHashMap<UUID, Integer> playerColors = new ConcurrentHashMap();
     public static final ConcurrentHashMap<UUID, CursorPosition> playerCursors = new ConcurrentHashMap();
+    /** Film id -> open keyframe editor of each player (timeline avatar source). */
+    public static final ConcurrentHashMap<String, Map<UUID, ClipEditor>> clipEditors = new ConcurrentHashMap();
     public static final ConcurrentHashMap<UUID, String> filmSelections = new ConcurrentHashMap();
     public static final ConcurrentHashMap<String, Map<Integer, List<UUID>>> replaySelections = new ConcurrentHashMap();
     /** Films whose remote structural change is being applied right now; guards re-entry. */
@@ -468,6 +470,7 @@ public class TogetherClientNetwork {
         FilmTransferClient.register();
         TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_PLAYER_COLORS, (client, handler, buf, resp) -> TogetherClientNetwork.registerChunked(buf, b -> TogetherClientNetwork.handlePlayerColorsPacket(client, b)));
         TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_CURSOR_POSITIONS, (client, handler, buf, resp) -> TogetherClientNetwork.registerChunked(buf, b -> TogetherClientNetwork.handleCursorPositionsPacket(client, b)));
+        TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_CLIP_EDITORS, (client, handler, buf, resp) -> TogetherClientNetwork.registerChunked(buf, b -> TogetherClientNetwork.handleClipEditorsPacket(client, b)));
         TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_FILM_SELECTIONS, (client, handler, buf, resp) -> TogetherClientNetwork.registerChunked(buf, b -> TogetherClientNetwork.handleFilmSelectionsPacket(client, b)));
         TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_REPLAY_SELECTIONS, (client, handler, buf, resp) -> TogetherClientNetwork.registerChunked(buf, b -> TogetherClientNetwork.handleReplaySelectionsPacket(client, b)));
         TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_REPLAY_FORM_LOCKS, (client, handler, buf, resp) -> TogetherClientNetwork.registerChunked(buf, b -> TogetherClientNetwork.handleReplayFormLocksPacket(client, b)));
@@ -711,6 +714,9 @@ public class TogetherClientNetwork {
         AssetSyncTracker.reset();
         playerColors.clear();
         playerCursors.clear();
+        clipEditors.clear();
+        lastClipEditorIndex = Integer.MIN_VALUE;
+        lastClipEditorFilm = null;
         filmSelections.clear();
         filmBranches.clear();
         synchronized (filmCache)
@@ -1037,6 +1043,25 @@ public class TogetherClientNetwork {
              * cursors they didn't carry. */
             if (full) {
                 playerCursors.keySet().retainAll(incoming.keySet());
+            }
+        });
+    }
+
+    private static void handleClipEditorsPacket(MinecraftClient client, PacketByteBuf buf) {
+        String filmId = buf.readString();
+        int count = buf.readInt();
+        HashMap<UUID, ClipEditor> incoming = new HashMap<UUID, ClipEditor>();
+        for (int i = 0; i < count; ++i) {
+            UUID uuid = buf.readUuid();
+            String name = buf.readString();
+            int clipIndex = buf.readInt();
+            incoming.put(uuid, new ClipEditor(uuid, name, clipIndex));
+        }
+        client.execute(() -> {
+            if (filmId.isEmpty() || incoming.isEmpty()) {
+                clipEditors.remove(filmId);
+            } else {
+                clipEditors.put(filmId, Collections.unmodifiableMap(incoming));
             }
         });
     }
@@ -1580,6 +1605,32 @@ public class TogetherClientNetwork {
         TogetherClientNetworking.send((Identifier)TogetherServerNetwork.SERVER_KEYFRAME_EDIT_FOCUS, (PacketByteBuf)buf);
     }
 
+    /** Change-detection cache for {@link #sendClipEditorFocusIfChanged(String, int)}. */
+    private static int lastClipEditorIndex = Integer.MIN_VALUE;
+    private static String lastClipEditorFilm = null;
+
+    /** Tells the server which keyframe editor this player has open (the timeline avatar source),
+     * independent of the edit-lock setting; an empty film id or negative index clears it. */
+    public static void sendClipEditorFocusIfChanged(String filmId, int clipIndex) {
+        if (!isBBSTogetherOnServer) {
+            return;
+        }
+        if (MinecraftClient.getInstance().player == null) {
+            return;
+        }
+        String id = filmId == null ? "" : filmId;
+        String lastId = lastClipEditorFilm == null ? "" : lastClipEditorFilm;
+        if (clipIndex == lastClipEditorIndex && id.equals(lastId)) {
+            return;
+        }
+        lastClipEditorIndex = clipIndex;
+        lastClipEditorFilm = id.isEmpty() ? null : id;
+        PacketByteBuf buf = PacketByteBufs.create();
+        buf.writeString(id);
+        buf.writeInt(clipIndex);
+        TogetherClientNetworking.send((Identifier)TogetherServerNetwork.SERVER_CLIP_EDITOR_FOCUS, (PacketByteBuf)buf);
+    }
+
     /** Send the latest throttled cursor state, called once per render tick so the final
      * cursor position/selection before a pause still lands. */
     public static void flushPendingCursor() {
@@ -1609,6 +1660,12 @@ public class TogetherClientNetwork {
         }
         if (filmId != null && !filmId.isEmpty()) {
             lastLocalFilmId = filmId;
+        }
+        /* Resend the same clip's focus if the editor is reopened after deselecting or switching films. */
+        String selected = filmId == null ? "" : filmId;
+        if (selected.isEmpty() || !selected.equals(lastClipEditorFilm)) {
+            lastClipEditorIndex = Integer.MIN_VALUE;
+            lastClipEditorFilm = null;
         }
         PacketByteBuf buf = PacketByteBufs.create();
         buf.writeString(filmId == null ? "" : filmId);
@@ -2436,9 +2493,18 @@ public class TogetherClientNetwork {
         }
         int remappedIdx = together_remapReplayIndex(film.replays.getList(), incoming.replays.getList(), currentIdx);
         together_remapClientReplaySelections(film.getId(), film, incoming);
+        /* Edits queued locally but not handed to the network yet must survive a live full-film
+         * broadcast; otherwise the merged save would still look rolled back to this player. */
+        List<TogetherPendingEdit> pending = force ? new ArrayList<>() : together_capturePendingEdits(film);
         RemoteSyncApplyDepth.beginRemoteSyncApply();
         try {
+            if (force || !pending.isEmpty()) {
+                TogetherEditSyncQueue.clear();
+            }
             film.fromData(incoming.toData());
+            if (!pending.isEmpty()) {
+                together_reapplyPendingEdits(film, pending);
+            }
             if (!CameraKeyframeSync.hasCameraKeyframeEditor(panel)) {
                 panel.fillData();
             }
@@ -2464,6 +2530,111 @@ public class TogetherClientNetwork {
         together_setLocalReplaySelection(((Film)panel.getData()).getId(), reconfirmedIdx);
         sendReplaySelection(((Film)panel.getData()).getId(), reconfirmedIdx);
         ReplayBackupSlots.reannounceReplaySelectionAfterFullSync(panel);
+    }
+
+    private static final class TogetherPendingEdit {
+        private final List<String> path;
+        private final BaseType data;
+        private final String strictClipAnchor;
+        private final String looseClipAnchor;
+
+        private TogetherPendingEdit(List<String> path, BaseType data, String strictClipAnchor, String looseClipAnchor) {
+            this.path = path;
+            this.data = data;
+            this.strictClipAnchor = strictClipAnchor;
+            this.looseClipAnchor = looseClipAnchor;
+        }
+    }
+
+    private static List<TogetherPendingEdit> together_capturePendingEdits(Film film) {
+        List<TogetherPendingEdit> edits = new ArrayList<>();
+        for (BaseValue value : TogetherEditSyncQueue.pending()) {
+            BaseType payload = value.toData();
+            List<String> path = value.getPathSegments();
+            if (payload == null || path.isEmpty()) continue;
+            MapType clip = together_clipAt(film, path);
+            String strict = clip == null ? null : together_clipAnchor(clip, true);
+            String loose = clip == null ? null : together_clipAnchor(clip, false);
+            edits.add(new TogetherPendingEdit(path, payload.copy(), strict, loose));
+        }
+        return edits;
+    }
+
+    private static void together_reapplyPendingEdits(Film film, List<TogetherPendingEdit> pending) {
+        for (TogetherPendingEdit edit : pending) {
+            List<String> path = new ArrayList<>(edit.path);
+            int offset = together_applyPathOffset(film, path);
+            if (edit.strictClipAnchor != null && offset + 1 < path.size() && "camera".equals(path.get(offset))) {
+                int index = together_findClipIndex(film, edit.strictClipAnchor, true);
+                if (index < 0) {
+                    index = together_findClipIndex(film, edit.looseClipAnchor, false);
+                }
+                if (index < 0) continue;
+                path.set(offset + 1, String.valueOf(index));
+            }
+            if (!applyAtPath((BaseValueGroup)film, path, offset, edit.data)) continue;
+            BaseValue restored = together_resolveAtPath((BaseValueGroup)film, path, offset);
+            if (restored != null) {
+                TogetherEditSyncQueue.add(restored);
+            }
+        }
+    }
+
+    private static MapType together_clipAt(Film film, List<String> path) {
+        int offset = together_applyPathOffset(film, path);
+        if (offset + 1 >= path.size() || !"camera".equals(path.get(offset))) return null;
+        int index;
+        try {
+            index = Integer.parseInt(path.get(offset + 1));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        BaseType camera = film.camera.toData();
+        if (camera == null || !camera.isList() || index < 0 || index >= camera.asList().size()) return null;
+        BaseType clip = camera.asList().get(index);
+        return clip.isMap() ? clip.asMap() : null;
+    }
+
+    private static String together_clipAnchor(MapType clip, boolean includeTitle) {
+        String anchor = together_anchorPart(clip.get("type")) + "\0" + together_anchorPart(clip.get("layer")) + "\0" + together_anchorPart(clip.get("tick"));
+        return includeTitle ? anchor + "\0" + together_anchorPart(clip.get("title")) : anchor;
+    }
+
+    private static String together_anchorPart(BaseType value) {
+        if (value == null) return "";
+        if (value.isString()) return value.asString();
+        if (value.isNumeric()) return Double.toString(value.asNumeric().doubleValue());
+        return value.toString();
+    }
+
+    private static int together_findClipIndex(Film film, String anchor, boolean includeTitle) {
+        if (anchor == null) return -1;
+        BaseType camera = film.camera.toData();
+        if (camera == null || !camera.isList()) return -1;
+        for (int i = 0; i < camera.asList().size(); i++) {
+            BaseType clip = camera.asList().get(i);
+            if (clip.isMap() && anchor.equals(together_clipAnchor(clip.asMap(), includeTitle))) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static BaseValue together_resolveAtPath(BaseValueGroup current, List<String> path, int depth) {
+        if (depth >= path.size()) return null;
+        String segment = path.get(depth);
+        BaseValue child = current.get(segment);
+        if (current instanceof Replays && child == null) {
+            try {
+                int index = Integer.parseInt(segment);
+                if (index >= 0 && index < ((Replays)current).getList().size()) {
+                    child = ((Replays)current).getList().get(index);
+                }
+            } catch (NumberFormatException ignored) {}
+        }
+        if (child == null) return null;
+        if (depth == path.size() - 1) return child;
+        return child instanceof BaseValueGroup ? together_resolveAtPath((BaseValueGroup)child, path, depth + 1) : null;
     }
 
     private static void handleFilmDeletedPacket(MinecraftClient client, String filmId) {
@@ -3877,6 +4048,19 @@ public class TogetherClientNetwork {
             float factor = Math.min(1.0f, 8.0f * delta);
             this.currentTick += (this.targetTick - this.currentTick) * factor;
             this.currentRow += (this.targetRow - this.currentRow) * factor;
+        }
+    }
+
+    /** One player editing a clip in the film timeline, as sent by the server. */
+    public static class ClipEditor {
+        public final UUID uuid;
+        public final String name;
+        public final int clipIndex;
+
+        public ClipEditor(UUID uuid, String name, int clipIndex) {
+            this.uuid = uuid;
+            this.name = name;
+            this.clipIndex = clipIndex;
         }
     }
 }

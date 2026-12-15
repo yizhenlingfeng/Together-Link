@@ -500,7 +500,7 @@ public final class FilmDiffBuilder
     }
 
     /** Tracks are addressed by kind + form path + subject + property, never by position. */
-    private static String trackKey(MapType track)
+    public static String trackKey(MapType track)
     {
         return track.getString("kind") + "\u0000" + track.getString("form", "") + "\u0000"
             + track.getString("subject", "") + "\u0000" + track.getString("prop", "");
@@ -864,7 +864,7 @@ public final class FilmDiffBuilder
      *
      * @return pairs of {@code [oldIndex, newIndex]}
      */
-    private static List<int[]> matchClips(List<MapType> oldClips, List<MapType> newClips)
+    public static List<int[]> matchClips(List<MapType> oldClips, List<MapType> newClips)
     {
         List<int[]> pairs = new ArrayList<>();
         boolean[] usedOld = new boolean[oldClips.size()];

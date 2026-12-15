@@ -5,8 +5,10 @@ import mchorse.bbs_mod.settings.values.base.BaseValue;
 import mchorse.bbs_mod.ui.film.UIFilmPanel;
 import mchorse.bbs_together.RemoteSyncApplyDepth;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -59,7 +61,14 @@ public final class TogetherEditSyncQueue {
 
     /** A commit/full-film replacement now represents the current local content. */
     public static void markCommitted() {
-        DIRTY.set(false);
+        if (QUEUE.isEmpty()) {
+            DIRTY.set(false);
+        }
+    }
+
+    /** Values waiting to be sent, in no particular order (a snapshot of the queue). */
+    public static List<BaseValue> pending() {
+        return new ArrayList<>(QUEUE);
     }
 
     /** Version of the local/remote film data; consumers can skip work when it is unchanged. */

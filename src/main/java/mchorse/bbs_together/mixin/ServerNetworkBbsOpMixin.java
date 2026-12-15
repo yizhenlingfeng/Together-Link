@@ -191,6 +191,12 @@ public class ServerNetworkBbsOpMixin
                             && !mchorse.bbs_together.network.FilmTransferServer.isLocal(server, player);
                         Film film = reviewed ? null : films.load(id);
 
+                        if (film != null)
+                        {
+                            TogetherServerNetwork.recordPlayerFilmBaseline(player, id,
+                                FilmBranchStore.branchOf(id, player.getUuid()), film.toData().asMap());
+                        }
+
                         ServerNetwork.sendManagerData(player, callbackId, op, film == null ? new ByteType(false) : film.toData());
                         break;
                     }
@@ -244,19 +250,23 @@ public class ServerNetworkBbsOpMixin
 
                         String branch = FilmBranchStore.branchOf(id, player.getUuid());
 
-                        if (FilmBranchStore.isDefault(id, branch))
+                        MapType incoming = data.getMap("data");
+
+                        if (incoming == null)
                         {
-                            films.save(id, data.getMap("data"));
+                            return;
                         }
-                        else
+
+                        if (!ClipLockGuard.canWrite(player, id, branch, incoming))
                         {
-                            /* A player editing a feature branch must never overwrite the
-                             * BBS main film with that branch's working copy. Route the
-                             * manager save to the same branch store the Together save
-                             * packet uses. */
-                            FilmBranchStore.setWorking(id, branch, data.getMap("data"));
-                            FilmBranchStore.save(id, branch);
+                            return;
                         }
+
+                        /* Merge instead of overwriting: BBS' whole-film save comes from a
+                         * client that does not know about collaborators' pending edits.
+                         * This only updates the working copy; the Together save packet that
+                         * follows broadcasts and commits the merged film. */
+                        TogetherServerNetwork.mergeAndSaveFilm(player, id, branch, incoming);
                         break;
                     }
                     case RENAME:

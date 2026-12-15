@@ -13,7 +13,7 @@ Together Link (mod ID: `bbs_together`) is a multiplayer collaboration extension 
 | Universal | 1.20.1 – 1.20.4 | 17+ | >= 0.15.6 | >= 2.7-1.20.1 | Primary |
 | 1.21.11 compatibility | 1.21.11 | 21+ | >= 0.19.3 | 2.7-1.21.11 | Experimental |
 
-The current version is **2.1.3**. Fabric API is required. The mod is licensed under MIT. Multiplayer collaboration uses protocol **9**. Update both the server and the clients.
+The current version is **2.1.3**. Fabric API is required. The mod is licensed under MIT. Multiplayer collaboration uses protocol **10**. Update both the server and the clients.
 
 ## Download consent
 
@@ -33,6 +33,7 @@ The first time you open the BBS dashboard after connecting to a compatible serve
 |---|---|
 | Player colors | Each player gets a distinct color that highlights their selection and cursor |
 | Shared cursors | Other players' cursor positions are shown in real time |
+| Clip editor avatars | Opening a clip's keyframe editor shows the editor's player face at the tail of the clip bar; multiple editors appear side by side, pinned to the right edge when the tail is out of view |
 | Selection sync | Form, keyframe, and replay clip selections are broadcast to online players |
 | Form lock | When the same replay form is in use, it is displayed as locked to prevent concurrent edits |
 | Replay swap | Players can swap replay order with each other |
@@ -58,6 +59,7 @@ The first time you open the BBS dashboard after connecting to a compatible serve
 | Film list | The left column shows each film's commit count, current branch, and latest commit time, with search, All/Shown/Current filters, and sorting by name, latest commit, or commit count |
 | Commits | Each film keeps a commit graph, snapshots, and diffs, up to 300 entries by default |
 | Save as commit | Saving appends the current edits as a commit on the player's current branch; periodic saves only refresh the working copy |
+| Save merge | Saves merge the submitted film with edits already synced by other players on the branch, keeping both sides' camera clip, replay, keyframe, and actor track changes; collaborators keep their unsent local edits after the broadcast |
 | Branch isolation | Each player can work on a separate branch without overwriting others |
 | Reset / squash | Reset that either keeps or deletes later commits, plus squashing consecutive commits |
 | Commit details | The bottom pane shows the full message, author and time, clip/keyframe stats, and a change summary; drag its top edge to resize |
@@ -302,13 +304,15 @@ Before a release, confirm each item:
 - Cooperative recording waits for every member to load and verify the room's film. If you decline a download or the request expires, claim the replay again to retry.
 - Adding or removing a camera timeline clip now syncs the change to the current branch, and undo follows the same path; undoing the only clip leaves a valid empty timeline. Manual saves and undos first send pending edits, and the server applies edits, undos, and saves in the order received.
 - Whole-list replacements and undos now respect clip and keyframe locks: locked content cannot be deleted or changed, locks stay with their clips when reordered, and unauthorized changes are restored from the branch copy.
+- Fixed full-film saves overwriting collaborators' edits. Before saving, the server merges the submitted film with the branch working copy using the saver's last received film as the base. Edits that other players have synced to camera clips, replays, keyframes, and actor tracks are preserved, while content protected by clip and keyframe locks keeps the server version. After the merged result is broadcast, collaborators' unsent local edits are reapplied and keep syncing.
 - The file watcher ignores download and upload staging files. After a full model directory scan in one watch tick, the remaining file events in that tick skip further scans, avoiding repeated reloads and stalls on slow disks.
+- Opening a clip's keyframe editor shows the editor's player face at the tail of the clip bar. Faces of several editors on the same clip appear side by side and disappear when the editors close it; when the clip's tail is out of view, the faces stay pinned to the timeline's right edge. Only viewers of the same film on the same branch see the faces, and this indicator is independent of the "Lock clips when editing" setting.
 
 #### Transfers and compatibility
 
 - You can enable or revoke collaboration for each connection. Review sources, sizes, and local file changes before downloading films or updating a batch of assets. The client verifies the downloaded content before applying it.
 - Packet size checks now include the session identifier to prevent disconnects when a packet exceeds the game's size limit.
-- Collaboration now uses protocol **9**. Update the server and all participating clients to **2.1.3** together.
+- Collaboration now uses protocol **10** (adds clip editor avatar sync). Update the server and all participating clients to **2.1.3** together.
 
 ### v2.1.2
 
