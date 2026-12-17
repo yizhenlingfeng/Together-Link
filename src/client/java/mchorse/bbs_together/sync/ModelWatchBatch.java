@@ -1,29 +1,24 @@
 package mchorse.bbs_together.sync;
 
-import mchorse.bbs_mod.forms.sections.ModelFormSection;
-
-/** BBS dispatches one batch on the client thread. A full scan sees the entire batch on disk. */
+/** The client dispatches one batch at a time. Each model list tracks its own last full scan. */
 public final class ModelWatchBatch {
-    private static boolean dispatching;
-    private static ModelFormSection scanned;
-
-    private ModelWatchBatch() {}
+    private static long sequence;
+    private static long active;
+    private long lastScan;
 
     public static void begin() {
-        scanned = null;
-        dispatching = true;
+        active = ++sequence;
     }
 
     public static void end() {
-        dispatching = false;
-        scanned = null;
+        active = 0;
     }
 
-    public static void scanned(ModelFormSection section) {
-        if (dispatching) scanned = section;
+    public void recordScan() {
+        lastScan = active;
     }
 
-    public static boolean alreadyScanned(ModelFormSection section) {
-        return scanned == section;
+    public boolean alreadyScanned() {
+        return active != 0 && lastScan == active;
     }
 }

@@ -67,6 +67,11 @@ repositories {
 	/* BBS is published here by `gradlew publishToMavenLocal` in the BBS repository. There is
 	 * no public repository for it. */
 	mavenLocal()
+
+	exclusiveContent {
+		forRepository { maven { url = 'https://maven.bawnorton.com/releases' } }
+		filter { includeGroup 'com.github.bawnorton.mixinsquared' }
+	}
 }
 
 def clientRunDir = mcver == '1.20.1' ? 'run' : "run-${mcver}-client"
@@ -160,6 +165,11 @@ dependencies {
 	 * out of this build. The consequence is worth knowing: the dev client then runs BBS without
 	 * Sodium and Iris, its mixins into them are skipped with a warning. */
 	modImplementation("mchorse:bbs:${bbsVersion}") { transitive = false }
+
+	// PovReplayCompat composes the two legacy client redirects before Mixin applies them.
+	if (mcver.startsWith('1.20.')) {
+		include(modImplementation('com.github.bawnorton.mixinsquared:mixinsquared-fabric:0.3.7'))
+	}
 }
 
 /* Force LWJGL 3.3.1 for Sodium compatibility on 1.20.x (Loom defaults to
@@ -182,6 +192,54 @@ if (javaRelease < 21) {
  * published jar is newer than the cached remap, the cache goes. */
 def bbsJar = new File(new File(System.getProperty("user.home")), ".m2/repository/mchorse/bbs/${bbsVersion}/bbs-${bbsVersion}.jar")
 def remapCache = file(".gradle/loom-cache/remapped_mods/remapped/mchorse")
+
+/* Fabric's dev remapper needs a descriptor for qualified @At targets. Resolve
+ * the five short references in POV 1.1.1 against the installed BBS jar. Only
+ * runClient uses the staged mods directory, including the other local mods. */
+def povSample = file("run/mods/BBS-POV-1.1.1-1.20.1-zh_CN.jar")
+if (mcver == '1.20.1' && povSample.isFile()) {
+	def devMods = layout.buildDirectory.dir("pov-dev/mods")
+	def prepareMods = tasks.register('preparePovDevMods', Sync) {
+		from('run/mods') { include '**/*.jar' }
+		into(devMods)
+		inputs.file(bbsJar)
+		doLast {
+			def copy = devMods.get().file(povSample.name).asFile
+			def targets = [
+				ActionPlayerPovMixin: ['actions/ActionPlayer;applyFilmPlayerSettingsTo'],
+				FilmEntityRendererLightPovMixin: ['forms/renderers/FormRenderingContext;set'],
+				ModelFormRendererArmPovMixin: ['forms/renderers/ModelFormRenderer;renderModel', 'cubic/ModelInstance;render'],
+				UIFilmControllerPovMixin: ['film/Recorder;renderCameraPreview']
+			]
+			java.nio.file.FileSystems.newFileSystem(copy.toPath(), [:]).withCloseable { fs ->
+				def path = fs.getPath('/BBS-POV-refmap.json')
+				def refmap = new groovy.json.JsonSlurper().parseText(java.nio.file.Files.readString(path))
+				new java.util.zip.ZipFile(bbsJar).withCloseable { bbs ->
+					targets.each { mixin, methods ->
+						def owner = "Glaxium/POV/integration/mixin/bbs/$mixin".toString()
+						methods.each { target ->
+							def (type, method) = target.split(';')
+							def node = new org.objectweb.asm.tree.ClassNode()
+							def entry = bbs.getEntry("mchorse/bbs_mod/${type}.class")
+							new org.objectweb.asm.ClassReader(bbs.getInputStream(entry)).accept(node, org.objectweb.asm.ClassReader.SKIP_CODE)
+							def candidates = node.methods.findAll { it.name == method }
+							if (candidates.size() != 1) throw new GradleException("Ambiguous POV target $target in $bbsJar")
+							def shortName = "Lmchorse/bbs_mod/$target".toString()
+							for (def mappings in [refmap.mappings, refmap.data['named:intermediary']]) {
+								mappings.computeIfAbsent(owner) { [:] }.putIfAbsent(shortName, shortName + candidates.first().desc)
+							}
+						}
+					}
+				}
+				java.nio.file.Files.writeString(path, groovy.json.JsonOutput.toJson(refmap))
+			}
+		}
+	}
+	tasks.named('runClient') {
+		dependsOn prepareMods
+		jvmArgs "-Dfabric.modsFolder=${devMods.get().asFile.absolutePath}"
+	}
+}
 
 if (bbsJar.exists() && remapCache.exists() && bbsJar.lastModified() > remapCache.lastModified()) {
 	logger.lifecycle("BBS was rebuilt since it was last remapped —clearing ${remapCache}")

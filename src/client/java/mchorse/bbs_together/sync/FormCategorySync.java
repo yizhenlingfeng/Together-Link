@@ -4,14 +4,10 @@ import mchorse.bbs_mod.BBSMod;
 import mchorse.bbs_mod.BBSModClient;
 import mchorse.bbs_mod.forms.FormCategories;
 import mchorse.bbs_mod.forms.sections.UserFormSection;
-import mchorse.bbs_together.utils.FileHashes;
 
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
-import java.util.Collection;
-import java.util.HashSet;
-import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -21,9 +17,6 @@ public final class FormCategorySync
     private static final Logger LOGGER = LoggerFactory.getLogger("bbs_together/FormCategorySync");
     /** Folder under {@code config/bbs/assets} that holds the shared categories. */
     public static final String FOLDER = "form_categories";
-
-    /** BBS reads at most this many category files ({@code UserFormSection.loadNewCategories}). */
-    private static final int MAX_CATEGORIES = 420;
 
     /** Coalesces a burst of downloaded files (a reorder rewrites every category) into one reload. */
     private static final long RELOAD_DEBOUNCE_MS = 1500L;
@@ -55,14 +48,7 @@ public final class FormCategorySync
         return directory == null ? null : new File(directory, index + ".json");
     }
 
-    /**
-     * Moves a player's private categories into the shared folder, once.
-     *
-     * <p>Copied rather than moved so an older version still finds the originals, and only while
-     * {@code form_categories} does not exist yet. The modification time is preserved because the
-     * sync arbitrates conflicts by mtime: a fresh timestamp would let a long-forgotten category
-     * overwrite the one the server actually has.</p>
-     */
+    /** Copy legacy categories once when the shared folder is first created. */
     public static synchronized void ensureMigrated()
     {
         if (migrated)
@@ -74,8 +60,7 @@ public final class FormCategorySync
 
         if (target == null)
         {
-            /* BBS has not resolved its asset folder yet (this also runs during start-up); leaving
-             * the flag alone keeps the one migration from silently being skipped for good. */
+            // Retry once BBS has resolved its asset folder.
             return;
         }
 
@@ -105,12 +90,11 @@ public final class FormCategorySync
             }
             catch (Exception e)
             {
-                LOGGER.warn("[BBS Assets] Could not migrate form category " + file.getName());
-                LOGGER.warn("e", e);
+                LOGGER.warn("[BBS Assets] Could not migrate form category {}", file.getName(), e);
             }
         }
 
-        LOGGER.warn("[BBS Assets] Migrated " + copied + " form category file(s) into " + target);
+        LOGGER.info("[BBS Assets] Migrated {} form category files into {}", copied, target);
     }
 
     /**
@@ -165,94 +149,11 @@ public final class FormCategorySync
             section.initiate();
             categories.markDirty();
 
-            LOGGER.warn("[BBS Assets] Reloaded " + section.categories.size() + " shared form category(ies)");
+            LOGGER.info("[BBS Assets] Reloaded {} shared form categories", section.categories.size());
         }
         catch (Throwable e)
         {
-            /* Runs from the client tick: anything thrown here would take the game down. */
-            LOGGER.warn("[BBS Assets] Could not reload the shared form categories: " + e);
-        }
-    }
-
-    /**
-     * How many categories the server manifest describes.
-     *
-     * <p>Files are named by index, so the highest one plus one is the count. A reorder or a
-     * deletion rewrites the set, and the indices always stay contiguous.</p>
-     */
-    public static int countServerCategories(Collection<String> manifestKeys)
-    {
-        int highest = -1;
-
-        for (String key : manifestKeys)
-        {
-            if (key == null || !key.startsWith(FOLDER + "/"))
-            {
-                continue;
-            }
-
-            int index = parseIndex(key.substring(FOLDER.length() + 1));
-
-            if (index > highest)
-            {
-                highest = index;
-            }
-        }
-
-        return highest + 1;
-    }
-
-    /** Finds stale local category files after a manifest shrinks. The caller reviews the paths before deleting them. */
-    public static Set<String> stalePaths(int previous, int serverCount, Collection<String> serverSha1)
-    {
-        if (previous < 0 || serverCount <= 0 || serverCount >= previous || serverCount >= MAX_CATEGORIES)
-        {
-            return Set.of();
-        }
-
-        File directory = directory();
-        File[] files = directory == null ? null : directory.listFiles();
-
-        if (files == null)
-        {
-            return Set.of();
-        }
-
-        Set<String> hashes = new HashSet<>(serverSha1);
-        Set<String> stale = new HashSet<>();
-
-        for (File file : files)
-        {
-            int index = parseIndex(file.getName());
-
-            if (index >= serverCount && index < previous && Files.isRegularFile(file.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS))
-            {
-                String sha1 = FileHashes.sha1(file.toPath());
-
-                if (sha1 != null && !hashes.contains(sha1))
-                {
-                    stale.add(FOLDER + "/" + file.getName());
-                }
-            }
-        }
-
-        return stale;
-    }
-
-    private static int parseIndex(String name)
-    {
-        if (!name.endsWith(".json"))
-        {
-            return -1;
-        }
-
-        try
-        {
-            return Integer.parseInt(name.substring(0, name.length() - 5));
-        }
-        catch (NumberFormatException e)
-        {
-            return -1;
+            LOGGER.warn("[BBS Assets] Could not reload shared form categories", e);
         }
     }
 }

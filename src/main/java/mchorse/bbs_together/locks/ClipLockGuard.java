@@ -22,42 +22,20 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Server side of the per-clip lock: a player outside a clip's lock cannot edit, move or
- * remove that clip.
- *
- * <p>Camera clips reach the server over two paths, and both are checked here. A whole-film
- * snapshot (joining and leaving a film) is compared clip by clip against the branch working
- * copy, and a locked clip the player may not touch is restored from that copy instead of
- * failing the save. Live timeline edits arrive as path syncs; those name the clip by index,
- * so the index is looked up in the branch copy and the same lock decides. Locked clips are
- * matched by the lock's own UUID, since BBS renumbers clips whenever the list is reordered.</p>
- *
- * <p>Creating, changing and removing a lock is open to level 1; rewriting somebody else's
- * lock and ignoring a lock while editing stay with level 2. An automatic edit lock belongs
- * to the editor who opened the clip and only lives as long as that session.</p>
- */
+/** Checks film saves, timeline replacements and individual edits against the branch's clip locks. */
 public final class ClipLockGuard
 {
-    /** The film's camera clip list lives under this key (see {@code Film.camera}). */
     private static final String CAMERA = "camera";
 
     /** Throttles the "this clip is locked" notice per player. */
     private static final Map<UUID, Long> NOTICE_AT = new ConcurrentHashMap<>();
 
-    /** Who is editing which clip right now, fed by the keyframe focus sync. */
-    private static final Map<UUID, EditingClips> EDITING = new ConcurrentHashMap<>();
+    private static final Map<UUID, EditingClip> EDITING = new ConcurrentHashMap<>();
 
     private ClipLockGuard()
     {}
 
-    /**
-     * Forgets that a player is editing a clip once they leave every editor.
-     *
-     * <p>Which clip a player edits comes from the keyframe focus sync
-     * ({@link #trackKeyframeFocus}): a clip that is merely selected in the timeline is not being
-     * edited, so a selection alone never puts a player into an automatic lock's whitelist.</p>
-     */
+    /** Only keyframe focus grants edit access. A timeline selection alone does not. */
     public static void trackCursor(UUID playerId, int editorType)
     {
         if (playerId != null && editorType < 0)
@@ -66,13 +44,6 @@ public final class ClipLockGuard
         }
     }
 
-    /**
-     * Records that a player has a clip's keyframe editor open, so that an automatic lock
-     * created by another editor keeps them in its whitelist as a co-editor.
-     *
-     * <p>Focus sync carries the plain clip index (unlike the keyframe cursor, whose selection
-     * is a keyframe encoding), so the index can be matched against the lock directly.</p>
-     */
     public static void trackKeyframeFocus(UUID playerId, String filmId, String branch, int clipIndex)
     {
         if (playerId == null || filmId == null)
@@ -82,7 +53,7 @@ public final class ClipLockGuard
 
         if (clipIndex < 0)
         {
-            EditingClips previous = EDITING.get(playerId);
+            EditingClip previous = EDITING.get(playerId);
 
             if (previous != null && previous.filmId.equals(filmId))
             {
@@ -92,10 +63,7 @@ public final class ClipLockGuard
             return;
         }
 
-        List<Integer> selected = new ArrayList<>();
-        selected.add(clipIndex);
-
-        EDITING.put(playerId, new EditingClips(filmId, branch, selected));
+        EDITING.put(playerId, new EditingClip(filmId, branch, clipIndex));
     }
 
     /**
@@ -113,7 +81,7 @@ public final class ClipLockGuard
             return;
         }
 
-        EditingClips editing = EDITING.remove(playerId);
+        EditingClip editing = EDITING.remove(playerId);
 
         NOTICE_AT.remove(playerId);
 
@@ -122,10 +90,7 @@ public final class ClipLockGuard
             return;
         }
 
-        for (Integer index : editing.selected)
-        {
-            releaseAutomaticLock(server, playerId, editing.filmId, editing.branch, index);
-        }
+        releaseAutomaticLock(server, playerId, editing.filmId, editing.branch, editing.index);
     }
 
     /** Removes the automatic lock {@code playerId} holds on one clip, if it is still theirs. */
@@ -281,11 +246,9 @@ public final class ClipLockGuard
     {
         Map<UUID, String> editors = new LinkedHashMap<>();
 
-        for (Map.Entry<UUID, EditingClips> entry : EDITING.entrySet())
+        for (Map.Entry<UUID, EditingClip> entry : EDITING.entrySet())
         {
-            EditingClips editing = entry.getValue();
-
-            if (!editing.filmId.equals(filmId) || !editing.branch.equals(branch) || !editing.selected.contains(index))
+            if (!entry.getValue().matches(filmId, branch, index))
             {
                 continue;
             }
@@ -309,9 +272,9 @@ public final class ClipLockGuard
             return false;
         }
 
-        EditingClips editing = EDITING.get(lock.owner);
+        EditingClip editing = EDITING.get(lock.owner);
 
-        return editing != null && editing.filmId.equals(filmId) && editing.branch.equals(branch) && editing.selected.contains(index);
+        return editing != null && editing.matches(filmId, branch, index);
     }
 
     private static ClipLockData createAutomaticLock(MinecraftServer server, ServerPlayerEntity player, String filmId, String branch, int index, ClipLockData source)
@@ -506,12 +469,7 @@ public final class ClipLockGuard
         }
     }
 
-    /**
-     * Adding or removing a clip sends the entire list, with no clip index for canSyncCamera.
-     * Locks travel with their clip across renumbering. Only the individual lock channels can
-     * change them. Check a detached list first because Clips.fromData clears before decoding
-     * and can silently drop an unreadable entry.
-     */
+    /** BBS renumbers clips after insertions and deletions. Match locks by ID across the whole list. */
     public static boolean canReplaceCamera(Clips camera, BaseType payload, UUID editor, boolean manager)
     {
         if (payload == null || !payload.isList())
@@ -524,7 +482,7 @@ public final class ClipLockGuard
 
         for (BaseType entry : incoming)
         {
-            if (!entry.isMap() || entry.asMap().getString("type").isEmpty())
+            if (entry == null || !entry.isMap() || entry.asMap().getString("type").isEmpty())
             {
                 return false;
             }
@@ -551,11 +509,9 @@ public final class ClipLockGuard
             }
 
             MapType after = lockedIncoming.remove(id);
-            ClipLockData lock = ClipLockData.read(before);
-
             if (after == null)
             {
-                if (before.has(KeyframeLockData.KEY) || (!manager && !allows(lock, editor)))
+                if (before.has(KeyframeLockData.KEY) || (!manager && !allows(ClipLockData.read(before), editor)))
                 {
                     return false;
                 }
@@ -563,7 +519,7 @@ public final class ClipLockGuard
                 continue;
             }
 
-            if (!hasSameLocks(before, after) || !canUpdateLockedClip(before, after, i, camera, editor, manager))
+            if (!hasSameLocks(before, after) || !canUpdateLockedClip(before, after, camera.get(i), editor, manager))
             {
                 return false;
             }
@@ -574,6 +530,7 @@ public final class ClipLockGuard
             return false;
         }
 
+        // Clips.fromData clears the list before decoding and skips unreadable entries.
         Clips preview = new Clips(camera.getId(), camera.getFactory());
         preview.fromData(incoming);
 
@@ -586,20 +543,20 @@ public final class ClipLockGuard
             && sameValue(before.get(KeyframeLockData.KEY), after.get(KeyframeLockData.KEY));
     }
 
-    private static boolean canUpdateLockedClip(MapType before, MapType after, int index, Clips stored, UUID editor, boolean manager)
+    private static boolean canUpdateLockedClip(MapType before, MapType after, Clip stored, UUID editor, boolean manager)
     {
-        if (!manager && !allows(ClipLockData.read(before), editor) && !sameClipData(before, after))
-        {
-            return false;
-        }
-
-        if (!before.has(KeyframeLockData.KEY) || sameClipData(before, after))
+        if (sameClipData(before, after))
         {
             return true;
         }
 
-        return sameValue(before.get("type"), after.get("type"))
-            && KeyframeLockGuard.undoOwner(stored.get(index), after) == null;
+        if (!manager && !allows(ClipLockData.read(before), editor))
+        {
+            return false;
+        }
+
+        return !before.has(KeyframeLockData.KEY) || (sameValue(before.get("type"), after.get("type"))
+            && KeyframeLockGuard.undoOwner(stored, after) == null);
     }
 
     private static String lockIdentity(MapType clip)
@@ -678,20 +635,7 @@ public final class ClipLockGuard
         return !ownerEditing(stored, filmId, branch, index);
     }
 
-    /**
-     * Whether a path sync from {@code player} may be applied to the camera timeline.
-     *
-     * <p>Camera edits are relayed to the other editors rather than merged into the branch
-     * working copy the way replays are, so this compares the synced clip index against the
-     * server's copy: a clip carrying a lock the player may not touch cannot be written, and a
-     * lock may be added by any editor, while changing or removing an existing one needs its
-     * owner or a level-2 manager. An index
-     * the server has never seen is let through, because its copy lags behind a live camera
-     * session and there is nothing authoritative to compare against.</p>
-     *
-     * @param path    the data path of the synced value, {@code ["camera", "<index>", ...]}
-     * @param payload the value being written
-     */
+    /** Checks indexed edits. Whole timelines are validated by {@link #canReplaceCamera}. */
     public static boolean canSyncCamera(ServerPlayerEntity player, String filmId, String branch, List<String> path, BaseType payload)
     {
         if (player == null || path == null || path.size() < 2 || !CAMERA.equals(path.get(0)))
@@ -931,17 +875,11 @@ public final class ClipLockGuard
         return sa != null && sa.equals(sb);
     }
 
-    private static final class EditingClips
+    private record EditingClip(String filmId, String branch, int index)
     {
-        private final String filmId;
-        private final String branch;
-        private final List<Integer> selected;
-
-        private EditingClips(String filmId, String branch, List<Integer> selected)
+        boolean matches(String filmId, String branch, int index)
         {
-            this.filmId = filmId;
-            this.branch = branch;
-            this.selected = selected;
+            return this.index == index && this.filmId.equals(filmId) && this.branch.equals(branch);
         }
     }
 

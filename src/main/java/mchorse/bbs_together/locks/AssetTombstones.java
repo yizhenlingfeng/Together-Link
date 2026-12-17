@@ -63,7 +63,14 @@ implements ServerLifecycle
 
     public static boolean isTombstoned(String modelId)
     {
-        return modelId != null && DELETED.containsKey(modelId);
+        while (modelId != null)
+        {
+            if (DELETED.containsKey(modelId)) return true;
+            int parent = modelId.lastIndexOf('/');
+            if (parent < 0) break;
+            modelId = modelId.substring(0, parent);
+        }
+        return false;
     }
 
     public static void tombstone(String modelId, String actor)

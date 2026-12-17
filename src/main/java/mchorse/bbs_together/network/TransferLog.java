@@ -25,6 +25,9 @@ public final class TransferLog {
     private static final LongAdder EGRESS_FAILED = new LongAdder();
     private static final LongAdder EGRESS_BYTES = new LongAdder();
     private static final LongAdder EGRESS_BUDGET_WAIT_NS = new LongAdder();
+    private static final LongAdder APPLIED = new LongAdder();
+    private static final LongAdder APPLY_FAILED = new LongAdder();
+    private static final LongAdder UNCONFIRMED = new LongAdder();
     private static final LongAdder INGRESS_COMPLETED = new LongAdder();
     private static final LongAdder INGRESS_BYTES = new LongAdder();
     private static final AtomicLong FIRST_START_NS = new AtomicLong();
@@ -88,6 +91,17 @@ public final class TransferLog {
         maybeSummarize();
     }
 
+    static void applied(UUID task, boolean success) {
+        if (success) APPLIED.increment();
+        else APPLY_FAILED.increment();
+        LOGGER.debug("transfer-receipt task={} applied={}", task, success);
+    }
+
+    static void unconfirmed(int count) {
+        UNCONFIRMED.add(count);
+        LOGGER.debug("transfer-unconfirmed count={}", count);
+    }
+
     public static long egressCompleted() {
         return EGRESS_COMPLETED.sum();
     }
@@ -123,6 +137,9 @@ public final class TransferLog {
         EGRESS_FAILED.reset();
         EGRESS_BYTES.reset();
         EGRESS_BUDGET_WAIT_NS.reset();
+        APPLIED.reset();
+        APPLY_FAILED.reset();
+        UNCONFIRMED.reset();
         INGRESS_COMPLETED.reset();
         INGRESS_BYTES.reset();
         FIRST_START_NS.set(0L);
@@ -140,8 +157,8 @@ public final class TransferLog {
         if (total == LAST_SUMMARY_TOTAL.getAndSet(total)) {
             return;
         }
-        LOGGER.info("transfer-summary egress_completed={} egress_failed={} ingress_completed={} bytes={} avg_kib_s={} budget_wait_ms={}",
-            EGRESS_COMPLETED.sum(), EGRESS_FAILED.sum(), INGRESS_COMPLETED.sum(),
+        LOGGER.info("transfer-summary egress_completed={} egress_failed={} applied={} apply_failed={} unconfirmed={} ingress_completed={} bytes={} avg_kib_s={} budget_wait_ms={}",
+            EGRESS_COMPLETED.sum(), EGRESS_FAILED.sum(), APPLIED.sum(), APPLY_FAILED.sum(), UNCONFIRMED.sum(), INGRESS_COMPLETED.sum(),
             EGRESS_BYTES.sum() + INGRESS_BYTES.sum(), averageKiBPerSec(), budgetWaitMillis());
     }
 }

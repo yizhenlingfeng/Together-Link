@@ -1,7 +1,6 @@
 package mchorse.bbs_together.locks;
 
 import mchorse.bbs_mod.data.types.BaseType;
-import mchorse.bbs_mod.data.types.MapType;
 import mchorse.bbs_mod.film.Film;
 import mchorse.bbs_mod.utils.clips.Clip;
 import mchorse.bbs_together.TogetherSettings;
@@ -332,15 +331,7 @@ public final class ClipLockClient
         broadcast(film, clip);
     }
 
-    /**
-     * Pushes the clip's lock to the other editors and to the server's branch copy.
-     *
-     * <p>Camera clips are not part of the full-film save (the server only merges replay
-     * data there), so the lock has to travel over the same path sync channel the timeline
-     * itself uses. The whole clip goes out so that releasing a lock also clears it on the
-     * other editors: {@code ValueGroup.fromData} keeps values absent from the map, so a
-     * lock-only payload could add a lock but never remove one.</p>
-     */
+    /** Sync lock changes immediately through the individual clip's edit channel. */
     public static void broadcast(Film film, Clip clip)
     {
         if (film == null || clip == null || film.camera == null || !TogetherClientNetwork.isConnected())
@@ -355,12 +346,7 @@ public final class ClipLockClient
             return;
         }
 
-        /* Send the clip's whole data (ValueGroup.toData() already carries the foreign lock key).
-         * A lock-only map would leave a removed automatic lock in place on the other editors,
-         * because ValueGroup.fromData() keeps absent keys; the full clip drops the lock too. */
-        MapType payload = (MapType) clip.toData();
-
-        TogetherClientNetwork.sendSyncDataPayload(film.getId(), List.of("camera", String.valueOf(index)), payload);
+        TogetherClientNetwork.sendSyncDataPayload(film.getId(), List.of("camera", String.valueOf(index)), clip.toData());
     }
 
     private static String selfName()

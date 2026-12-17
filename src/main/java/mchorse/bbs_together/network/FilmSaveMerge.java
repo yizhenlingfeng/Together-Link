@@ -3,6 +3,7 @@ package mchorse.bbs_together.network;
 import mchorse.bbs_mod.data.types.BaseType;
 import mchorse.bbs_mod.data.types.ListType;
 import mchorse.bbs_mod.data.types.MapType;
+import mchorse.bbs_together.PovData;
 import mchorse.bbs_together.commits.FilmDiffBuilder;
 import mchorse.bbs_together.locks.ClipLockData;
 import mchorse.bbs_together.locks.KeyframeLockData;
@@ -43,7 +44,6 @@ public final class FilmSaveMerge
     private static final String TIME_SPENT = "time_spent_active";
     private static final String CREATED_AT = "created_at";
     private static final String PROPERTIES = "properties";
-    private static final String LOOPS = "loops";
     private static final String TICK = "tick";
     private static final String ID = FilmDiffBuilder.ID;
 
@@ -144,6 +144,13 @@ public final class FilmSaveMerge
         BaseType base, boolean hasBase, BaseType incoming, boolean hasIncoming, BaseType stored, boolean hasStored,
         String kind, String key, boolean canManageLocks, UUID saverId)
     {
+        /* Missing addon fields are distinct from explicit empty tracks. */
+        if (!hasIncoming && hasStored && ((KIND_REPLAY.equals(kind) && PovData.setting(key))
+            || (KIND_CHANNEL_MAP.equals(kind) && PovData.track(key))))
+        {
+            return stored.copy();
+        }
+
         /* Locks and other namespaced data are server-owned: full non-manager saves must not edit them. */
         if (isForeign(key) && !canManageLocks)
         {
@@ -293,7 +300,8 @@ public final class FilmSaveMerge
                 return mergeKeyedList(base, hasBase, incoming, stored, ID_KEY, KIND_GENERIC, false, canManageLocks, saverId);
             }
         }
-        else if (KIND_REPLAY.equals(kind) && FilmDiffBuilder.ACTIONS.equals(key))
+        else if ((KIND_REPLAY.equals(kind) && FilmDiffBuilder.ACTIONS.equals(key))
+            || (KIND_CHANNEL_MAP.equals(kind) && "pov_actions".equals(key)))
         {
             return mergeClipList(base, hasBase, incoming, stored, false, canManageLocks, saverId);
         }
@@ -528,50 +536,25 @@ public final class FilmSaveMerge
             return mergeGenericList(base, hasBase, incoming, stored, canManageLocks, saverId);
         }
 
-        List<int[]> baseStored = FilmDiffBuilder.matchClips(baseClips, storedClips);
-        List<int[]> baseIncoming = FilmDiffBuilder.matchClips(baseClips, incomingClips);
-        List<int[]> storedIncoming = FilmDiffBuilder.matchClips(storedClips, incomingClips);
+        ClipMatches storedMatches = new ClipMatches(baseClips, storedClips);
+        ClipMatches incomingMatches = new ClipMatches(baseClips, incomingClips);
+        ClipMatches direct = new ClipMatches(storedClips, incomingClips);
 
-        int[] storedToBase = fillMapping(baseStored, storedClips.size(), 0, 1);
-        int[] baseToStored = fillMapping(baseStored, baseClips.size(), 1, 0);
-        int[] baseToIncoming = fillMapping(baseIncoming, baseClips.size(), 0, 1);
-        int[] incomingToBase = fillMapping(baseIncoming, incomingClips.size(), 1, 0);
-        int[] storedToIncoming = new int[storedClips.size()];
-        int[] incomingToStored = new int[incomingClips.size()];
-        Arrays.fill(storedToIncoming, -1);
-        Arrays.fill(incomingToStored, -1);
-        boolean[] incomingUsed = new boolean[incomingClips.size()];
-
-        /* First pair clips that still match each other directly. */
-        for (int[] pair : storedIncoming)
-        {
-            storedToIncoming[pair[0]] = pair[1];
-            incomingToStored[pair[1]] = pair[0];
-            incomingUsed[pair[1]] = true;
-        }
-
-        /* Then bridge clips a collaborator retitled/moved through their shared base clip. */
+        /* A move or rename can leave the shared base as the only link between two clips. */
         for (int s = 0; s < storedClips.size(); s++)
         {
-            if (storedToIncoming[s] >= 0)
+            int b = storedMatches.reverse[s];
+
+            if (direct.forward[s] >= 0 || b < 0)
             {
                 continue;
             }
 
-            int b = storedToBase[s];
+            int j = incomingMatches.forward[b];
 
-            if (b < 0)
+            if (j >= 0 && direct.reverse[j] < 0)
             {
-                continue;
-            }
-
-            int j = baseToIncoming[b];
-
-            if (j >= 0 && !incomingUsed[j])
-            {
-                storedToIncoming[s] = j;
-                incomingToStored[j] = s;
-                incomingUsed[j] = true;
+                direct.pair(s, j);
             }
         }
 
@@ -580,69 +563,35 @@ public final class FilmSaveMerge
         for (int s = 0; s < storedClips.size(); s++)
         {
             MapType storedClip = storedClips.get(s);
-            int j = storedToIncoming[s];
+            int j = direct.forward[s];
+            int b = storedMatches.reverse[s];
 
             if (j >= 0)
             {
-                int b = storedToBase[s];
                 MapType baseClip = b >= 0 ? baseClips.get(b) : null;
                 out.add(mergeMap(baseClip, incomingClips.get(j), storedClip, KIND_GENERIC, canManageLocks, saverId));
-                continue;
             }
-
-            int b = storedToBase[s];
-
-            if (b >= 0)
+            else if (b < 0 || incomingMatches.forward[b] >= 0 || !BaseType.equals(baseClips.get(b), storedClip))
             {
-                int jForBase = baseToIncoming[b];
-
-                if (jForBase < 0)
-                {
-                    /* Incoming removed this clip. Keep the collaborator's version if it changed. */
-                    if (!BaseType.equals(baseClips.get(b), storedClip))
-                    {
-                        out.add(storedClip.copy());
-                    }
-                }
-                else
-                {
-                    /* The incoming clip that belongs to the same base clip is merged elsewhere. */
-                    out.add(storedClip.copy());
-                }
-            }
-            else
-            {
-                /* Not in the base: added by a collaborator. */
+                /* Accept a deletion only if the other editor left the clip unchanged. */
                 out.add(storedClip.copy());
             }
         }
 
         for (int j = 0; j < incomingClips.size(); j++)
         {
-            if (incomingUsed[j])
+            if (direct.reverse[j] >= 0)
             {
                 continue;
             }
 
             MapType incomingClip = incomingClips.get(j);
-            int b = incomingToBase[j];
+            int b = incomingMatches.reverse[j];
 
-            if (b >= 0)
+            if (b < 0 || (storedMatches.forward[b] < 0 && !BaseType.equals(baseClips.get(b), incomingClip)))
             {
-                if (baseToStored[b] >= 0)
-                {
-                    /* Already represented through its stored counterpart. */
-                    continue;
-                }
-
-                if (BaseType.equals(baseClips.get(b), incomingClip))
-                {
-                    /* Stored deleted it and the saver did not touch it. */
-                    continue;
-                }
+                out.add(incomingClip.copy());
             }
-
-            out.add(incomingClip.copy());
         }
 
         if (camera && !canManageLocks)
@@ -653,17 +602,29 @@ public final class FilmSaveMerge
         return out;
     }
 
-    private static int[] fillMapping(List<int[]> pairs, int size, int from, int to)
+    private static final class ClipMatches
     {
-        int[] mapping = new int[size];
-        Arrays.fill(mapping, -1);
+        final int[] forward;
+        final int[] reverse;
 
-        for (int[] pair : pairs)
+        ClipMatches(List<MapType> before, List<MapType> after)
         {
-            mapping[pair[from]] = pair[to];
+            forward = new int[before.size()];
+            reverse = new int[after.size()];
+            Arrays.fill(forward, -1);
+            Arrays.fill(reverse, -1);
+
+            for (int[] match : FilmDiffBuilder.matchClips(before, after))
+            {
+                pair(match[0], match[1]);
+            }
         }
 
-        return mapping;
+        void pair(int before, int after)
+        {
+            forward[before] = after;
+            reverse[after] = before;
+        }
     }
 
     private static void restoreLockedClips(ListType merged, ListType storedClips, UUID saverId)

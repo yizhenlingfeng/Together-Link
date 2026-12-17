@@ -12,7 +12,6 @@ import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import java.util.Collection;
 import mchorse.bbs_together.bbsop.BbsOpDomain;
 import mchorse.bbs_together.bbsop.BbsOpManager;
-import mchorse.bbs_together.locks.AssetTombstones;
 import mchorse.bbs_together.network.CoopSessionManager;
 import mchorse.bbs_together.network.TogetherServerNetwork;
 import mchorse.bbs_together.network.TogetherWire;
@@ -42,33 +41,42 @@ public class TogetherCommands {
             }
             return players.size();
         });
-        dispatcher.register(((LiteralArgumentBuilder<ServerCommandSource>)CommandManager.literal("bbstogether").requires(src -> CommandCompat.hasPermission(src, 2))).then(CommandManager.literal("record").then(target)));
+        var together = CommandManager.literal("bbstogether").requires(TogetherCommands::canUseBbsOp);
+        together.then(CommandManager.literal("record").requires(src -> CommandCompat.hasPermission(src, 2)).then(target));
 
-        /* /bbstogether restore <model> — clear a persistent delete tombstone so a model
-         * may be uploaded again. The deleted files themselves are not recreated. */
-        dispatcher.register(((LiteralArgumentBuilder<ServerCommandSource>)CommandManager.literal("bbstogether")
-            .requires(src -> CommandCompat.hasPermission(src, 2) || (src.getPlayer() != null && BbsOpManager.canManage(src.getPlayer()))))
-            .then(CommandManager.literal("restore").then(CommandManager.argument("model", StringArgumentType.greedyString()).executes(ctx -> {
-                String modelId = StringArgumentType.getString(ctx, "model");
-                ServerCommandSource source = ctx.getSource();
+        var assets = CommandManager.literal("asset");
+        assets.then(CommandManager.literal("info").then(CommandManager.argument("path", StringArgumentType.greedyString())
+            .executes(ctx -> TogetherServerNetwork.manageAsset(ctx.getSource(), "info",
+                StringArgumentType.getString(ctx, "path"), ""))));
+        for (String operation : java.util.List.of("delete", "restore", "rollback")) {
+            assets.then(CommandManager.literal(operation).then(CommandManager.argument("revision", StringArgumentType.word())
+                .then(CommandManager.argument("path", StringArgumentType.greedyString()).executes(ctx ->
+                    TogetherServerNetwork.manageAsset(ctx.getSource(), operation, StringArgumentType.getString(ctx, "path"),
+                        StringArgumentType.getString(ctx, "revision"))))));
+        }
+        together.then(assets);
+        together.then(CommandManager.literal("restore").then(CommandManager.argument("model", StringArgumentType.greedyString()).executes(ctx -> {
+            String modelId = StringArgumentType.getString(ctx, "model");
+            ServerCommandSource source = ctx.getSource();
 
-                if (!AssetTombstones.restore(modelId)) {
-                    source.sendError(Text.translatable("bbs_together.command.restore.none", modelId));
-                    return 0;
-                }
+            if (!TogetherServerNetwork.restoreServerModel(modelId)) {
+                source.sendError(Text.translatable("bbs_together.command.restore.none", modelId));
+                return 0;
+            }
 
-                TogetherServerNetwork.broadcastAssetsChanged(source.getServer());
-                source.sendFeedback(() -> Text.translatable("bbs_together.command.restore.done", modelId), true);
-                return 1;
-            }))));
+            TogetherServerNetwork.broadcastAssetsChanged(source.getServer());
+            source.sendFeedback(() -> Text.translatable("bbs_together.command.restore.done", modelId), true);
+            return 1;
+        })));
 
         /* E1: /bbstogether diag — where the asset bytes are going right now. */
-        dispatcher.register(((LiteralArgumentBuilder<ServerCommandSource>)CommandManager.literal("bbstogether").requires(src -> CommandCompat.hasPermission(src, 2))).then(CommandManager.literal("diag").executes(ctx -> {
+        together.then(CommandManager.literal("diag").requires(src -> CommandCompat.hasPermission(src, 2)).executes(ctx -> {
             for (Text line : TogetherServerNetwork.diagLines(ctx.getSource().getServer())) {
                 ctx.getSource().sendFeedback(() -> line, false);
             }
             return 1;
-        })));
+        }));
+        dispatcher.register(together);
 
         /* /bbsop <player> [level] — set or query a player's BBS edit permission (0 = read-only). */
         RequiredArgumentBuilder<ServerCommandSource, EntitySelector> bbsopTarget = CommandManager.argument("targets", EntityArgumentType.players());

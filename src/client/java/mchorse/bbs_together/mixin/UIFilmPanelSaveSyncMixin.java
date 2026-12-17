@@ -4,8 +4,8 @@ import mchorse.bbs_mod.film.Film;
 import mchorse.bbs_mod.ui.dashboard.panels.UIDataDashboardPanel;
 import mchorse.bbs_mod.ui.film.UIFilmPanel;
 import mchorse.bbs_mod.ui.framework.UIContext;
-import mchorse.bbs_together.RecordingSyncGate;
 import mchorse.bbs_together.FilmSnapshotClient;
+import mchorse.bbs_together.RecordingSyncGate;
 import mchorse.bbs_together.ReplayBackupSlots;
 import mchorse.bbs_together.network.TogetherClientNetwork;
 import mchorse.bbs_together.network.TogetherEditSyncQueue;
@@ -17,46 +17,36 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Environment(value=EnvType.CLIENT)
-@Mixin(value={UIDataDashboardPanel.class}, remap=false)
+@Environment(EnvType.CLIENT)
+@Mixin(value = UIDataDashboardPanel.class, remap = false)
 public class UIFilmPanelSaveSyncMixin {
     @Unique
-    private boolean together_periodicSaveInProgress;
+    private boolean together$periodicSave;
 
-    @Inject(method={"checkPeriodicSave"}, at={@At(value="HEAD")}, remap=false)
-    private void onCheckPeriodicHead(UIContext uIContext, CallbackInfo callbackInfo) {
-        this.together_periodicSaveInProgress = true;
+    @Inject(method = "checkPeriodicSave", at = @At("HEAD"))
+    private void together$beginPeriodicSave(UIContext context, CallbackInfo ci) {
+        together$periodicSave = true;
     }
 
-    @Inject(method={"checkPeriodicSave"}, at={@At(value="TAIL")}, remap=false)
-    private void onCheckPeriodicTail(UIContext uIContext, CallbackInfo callbackInfo) {
-        this.together_periodicSaveInProgress = false;
+    @Inject(method = "checkPeriodicSave", at = @At("RETURN"))
+    private void together$endPeriodicSave(UIContext context, CallbackInfo ci) {
+        together$periodicSave = false;
     }
 
-    @Inject(method={"forceSave"}, at={@At(value="TAIL")}, remap=false)
-    private void onForceSave(CallbackInfo callbackInfo) {
-        if (!TogetherClientNetwork.isConnected()) {
+    @Inject(method = "forceSave", at = @At("TAIL"))
+    private void together$syncFilmSave(CallbackInfo ci) {
+        if (!TogetherClientNetwork.isConnected() || !((Object) this instanceof UIFilmPanel panel)) {
             return;
         }
-        if (!((Object)this instanceof UIFilmPanel)) {
-            return;
-        }
-        UIFilmPanel panel = (UIFilmPanel)(Object)this;
-        Film film = (Film)panel.getData();
-        if (film == null) {
-            return;
-        }
-        if (this.together_periodicSaveInProgress) {
+        Film film = panel.getData();
+        if (film == null) return;
+        if (together$periodicSave) {
             ReplayBackupSlots.writePeriodicClientBackup(film);
             return;
         }
-        if (TogetherClientNetwork.recordingSessionActive) {
-            return;
-        }
-        if (RecordingSyncGate.shouldSuppressFullFilmSaveAfterRecording()) {
-            return;
-        }
-        if (FilmSnapshotClient.consumeCloseSaveBroadcastSuppressed(film.getId())) {
+        if (TogetherClientNetwork.recordingSessionActive
+            || RecordingSyncGate.shouldSuppressFullFilmSaveAfterRecording()
+            || FilmSnapshotClient.consumeCloseSaveBroadcastSuppressed(film.getId())) {
             return;
         }
         TogetherEditSyncQueue.flushNow(panel);

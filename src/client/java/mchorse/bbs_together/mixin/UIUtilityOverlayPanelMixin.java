@@ -42,21 +42,18 @@ public abstract class UIUtilityOverlayPanelMixin {
 
         UIButton consent = new UIButton(TransferConsentUi.text("title"),
             b -> TransferConsentUi.openControls(b.getContext()));
-        UIButton pending = new UIButton(TransferConsentUi.text("pending"),
-            b -> TransferConsentUi.openPending(b.getContext()));
         UIButton download = new UIButton(L10n.lang("bbs_together.utility.sync.btn_download"),
             b -> TogetherClientNetwork.requestModelResync());
         UIButton upload = new UIButton(L10n.lang("bbs_together.utility.sync.btn_upload"),
             b -> TogetherClientNetwork.forceUploadModels());
         boolean multiplayer = !MinecraftClient.getInstance().isConnectedToLocalServer();
         consent.setEnabled(multiplayer);
-        pending.setEnabled(multiplayer);
         download.setEnabled(multiplayer);
         upload.setEnabled(multiplayer);
 
         this.view.add(
             UI.label(L10n.lang("bbs_together.utility.sync.title")).marginTop(UIConstants.SECTION_GAP),
-            consent, pending,
+            consent,
             UI.row(download, upload).marginTop(0).marginBottom(4),
             UI.column(syncDownload, syncUpload, syncReceive, syncProgress, syncProgressAlways).marginBottom(8)
         );

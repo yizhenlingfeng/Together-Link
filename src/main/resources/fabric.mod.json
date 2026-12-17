@@ -12,6 +12,9 @@
     "icon": "assets/bbs_together/icon.png",
     "environment": "*",
     "entrypoints": {
+        "mixinsquared-adjuster": [
+            "mchorse.bbs_together.compat.PovReplayCompat"
+        ],
         "bbs-addon": [
             "mchorse.bbs_together.BBSTogether"
         ],

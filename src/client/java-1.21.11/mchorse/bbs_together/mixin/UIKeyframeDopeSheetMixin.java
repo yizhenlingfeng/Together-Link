@@ -9,6 +9,7 @@ import mchorse.bbs_mod.ui.framework.elements.input.keyframes.UIKeyframes;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.graphs.UIKeyframeDopeSheet;
 import mchorse.bbs_mod.ui.utils.Area;
 import mchorse.bbs_mod.utils.keyframes.Keyframe;
+import mchorse.bbs_mod.utils.keyframes.KeyframeChannel;
 import mchorse.bbs_together.ITogetherDopeSheet;
 import net.minecraft.client.render.VertexConsumer;
 import org.joml.Matrix3x2fc;
@@ -19,11 +20,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * 1.21.11's dope-sheet geometry is recorded into a deferred {@code GuiQuadMesh} with
- * {@link VertexConsumer}/{@link Matrix3x2fc}, not a {@code BufferBuilder}/{@code Matrix4f}.
- * The extra commit-highlight shapes follow the same path.
- */
+/** Draw selection highlights into the same deferred mesh as the keyframes. */
 @Mixin(value = UIKeyframeDopeSheet.class, remap = false)
 public class UIKeyframeDopeSheetMixin implements ITogetherDopeSheet
 {
@@ -51,7 +48,8 @@ public class UIKeyframeDopeSheetMixin implements ITogetherDopeSheet
             return;
         }
 
-        List<Keyframe> keyframes = sheet.channel.getKeyframes();
+        KeyframeChannel<?> channel = sheet.channel;
+        var keyframes = channel.getKeyframes();
         int centerY = y + (int) dopeSheet.getTrackHeight() / 2;
 
         for (int i = 0; i < keyframes.size(); i++)
@@ -63,7 +61,7 @@ public class UIKeyframeDopeSheetMixin implements ITogetherDopeSheet
                 continue;
             }
 
-            Keyframe keyframe = keyframes.get(i);
+            Keyframe<?> keyframe = keyframes.get(i);
             int x = this.keyframes.toGraphX((double) keyframe.getTick());
 
             UIKeyframeDopeSheet.renderShape(keyframe, context, builder, matrix, x, centerY, 5, color);

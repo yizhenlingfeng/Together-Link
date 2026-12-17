@@ -27,22 +27,19 @@ implements ITogetherReplaysEditor {
     @Shadow(remap=false)
     public Film film;
     @Unique
-    private final List<String> together_allSheetIds = new ArrayList<String>();
+    private final List<String> together_allSheetIds = new ArrayList<>();
 
     @Override
     public List<String> together_getAllSheetIds() {
         return this.together_allSheetIds;
     }
 
-    /* Capture the sheet list right before the FIRST removeIf (the category filter) —
-     * updateChannelsList has a second removeIf (disabled sheets) whose list is already
-     * narrowed, and capturing there would clobber the canonical ids with a filtered
-     * subset, breaking remote cursor mapping across clients in different categories. */
+    // Capture all rows before the first filter so clients can select different categories.
     @ModifyVariable(method={"updateChannelsList"}, at=@At(value="INVOKE", target="Ljava/util/List;removeIf(Ljava/util/function/Predicate;)Z", ordinal=0, remap=false), ordinal=1, remap=false)
     private List<UIKeyframeSheet> captureAllSheets(List<UIKeyframeSheet> list) {
         this.together_allSheetIds.clear();
-        for (UIKeyframeSheet uIKeyframeSheet : list) {
-            this.together_allSheetIds.add(together_sheetKey(uIKeyframeSheet));
+        for (UIKeyframeSheet sheet : list) {
+            this.together_allSheetIds.add(ITogetherReplaysEditor.sheetKey(sheet));
         }
         return list;
     }
@@ -54,20 +51,6 @@ implements ITogetherReplaysEditor {
         }
         int n = ReplayIndexes.identityReplayIndex(this.film.replays.getList(), replay);
         TogetherClientNetwork.sendReplaySelection(this.film.getId(), n);
-    }
-
-    @Unique
-    private static String together_sheetKey(UIKeyframeSheet uIKeyframeSheet) {
-        if (uIKeyframeSheet == null) {
-            return "";
-        }
-        String string = "";
-        try {
-            string = uIKeyframeSheet.title == null ? "" : uIKeyframeSheet.title.get();
-        }
-        catch (Exception exception) {
-        }
-        return uIKeyframeSheet.id + "\u0002" + string + "\u0002" + uIKeyframeSheet.isBoneTrack;
     }
 }
 

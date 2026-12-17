@@ -13,34 +13,43 @@ Together Link (mod ID: `bbs_together`) is a multiplayer collaboration extension 
 | Universal | 1.20.1 – 1.20.4 | 17+ | >= 0.15.6 | >= 2.7-1.20.1 | Primary |
 | 1.21.11 compatibility | 1.21.11 | 21+ | >= 0.19.3 | 2.7-1.21.11 | Experimental |
 
-The current version is **2.1.3**. Fabric API is required. The mod is licensed under MIT. Multiplayer collaboration uses protocol **10**. Update both the server and the clients.
+Together Link **2.1.3** uses collaboration protocol **11**, requires Fabric API, and is licensed under MIT. Update the server and all collaborating clients to protocol 11 together. Earlier builds that use protocol 10 also need an update, even if they carry the same 2.1.3 version number.
+
+Minecraft 1.20.1 clients can install BBS-POV 1.1.1 to edit and preview first-person effects. Dedicated servers and collaborators without POV preserve recognized POV actor settings, HUD and hand tracks, actions, and camera clips when saving films.
 
 ## Enabling Together and managing transfers
 
 **Together consent** appears once when you join a compatible server or open your world to LAN. Together uploads and downloads are off in private single-player worlds. Your saved preferences apply again in multiplayer.
 
-Select the first and third options, **Share BBS collaboration data** and **Allow uploads**, then choose **Enable Together**. You can leave **Acknowledge download review** unchecked. Each film or batch of assets still requires separate download approval.
+Select the first and third options, **Share BBS collaboration data** and **Allow uploads**, then choose **Enable Together**. The second option, **Acknowledge download and file sync settings**, is optional and does not change how files sync.
 
 You can change all three options under **Settings → BBS Together → Consent**. Your device saves each choice. You decide whether to enable Together each time you connect. Turning off either required option ends collaboration for the current connection.
 
-### Change notifications and pending transfers
+### Change notifications
 
-Open **Utility panel → BBS Together Sync** to access these controls.
+Set **Receive change notifications** in **Utility panel → BBS Together Sync** or **Settings → BBS Together → Asset Sync**. Both panels use the same setting.
 
-- **Together consent** lets you reopen the prompt after declining or closing it. You can also revoke consent here after enabling Together.
-- **Pending transfer reviews** lists requests you have received. If you close a review, you can reopen it here to approve or decline the transfer.
-- **Receive change notifications** is off by default. Turn it on to see pop-ups for film, branch and asset changes, commit comparisons and snapshots. To mute these notifications, select the crossed-out speech bubble below the close button. The switch stays in sync with **Settings → BBS Together → Asset Sync**.
+| Receive change notifications | What happens after you enable Together |
+|---|---|
+| Off (default) | Together automatically approves film and asset transfers without prompting. Manual checks can also start uploads and downloads immediately |
+| On | Together asks before each transfer. Select **Decline** or close the window to cancel that request |
 
-When you mute notifications, existing requests stay in **Pending transfer reviews**. Turning notifications back on only prompts you about new changes. Opening a film, switching branches or manually checking for downloads still prompts you for approval.
+Select the crossed-out speech bubble in a transfer prompt to turn off notifications. The window closes immediately and Together automatically approves the current request, queued requests, and future transfers. Server permissions, asset locks, and file checks still apply.
 
-### Reviewing transfers
+**Uploads and downloads are on by default in multiplayer.** With notifications off, Together can automatically send eligible local assets to the server. Downloads can replace or delete local files. Turn on notifications before syncing to review each transfer.
+
+Together still asks for consent each time you connect. Select **Together consent** in the Utility panel to reopen the prompt or revoke consent.
+
+### What gets transferred
 
 - **Editing and saving** sync your edits, selections, and film changes with the server once you enable Together.
-- **Asset uploads** send changed local assets automatically according to your sync settings and server permissions when uploads are enabled.
-- **Asset downloads** require approval by batch. Review the sources, sizes, and local files to create, replace, delete, or add as placeholders.
-- **Film downloads** require separate approval for each film, branch copy, cooperative recording film, commit snapshot, or comparison. Review the name, source, size, and SHA-256 checksum. When you paste a film, the server saves the copy first. You then decide whether to download and open it.
+- **Asset uploads** send files to the current server by folder. With notifications on, you can review the destination, paths, total size and files to create or replace.
+- **Asset downloads** let you review the sources, sizes and files to create, replace or delete in each batch when notifications are on.
+- **Film transfers** follow the same notification setting when you open or copy a remote film, switch branches, claim a replay for cooperative recording, receive film updates or view commit comparisons and snapshots.
 
-Each approval covers only the listed sources and content for the current connection. Revoking consent or disconnecting cancels pending transfers and clears temporary files. Single-player and LAN hosts read local data directly. To update the mod, select and confirm the version in Modrinth or your launcher.
+Turn off **Enable Upload** or **Enable Download** to stop automatic transfers in that direction. **Check for uploads** and **Check for downloads** can still start a one-time transfer. **Receive change notifications** determines whether you see a prompt.
+
+Revoking consent or disconnecting cancels unfinished transfers for that connection and clears temporary files. Single-player and LAN hosts read local data directly.
 
 ## Feature overview
 
@@ -49,7 +58,8 @@ Each approval covers only the listed sources and content for the current connect
 | Feature | Description |
 |---|---|
 | Player colors | Each player gets a distinct color that highlights their selection and cursor |
-| Shared cursors | Other players' cursor positions are shown in real time |
+| Shared cursors | See other collaborators’ cursors in real time |
+| POV timeline | See remote cursors and keyframe selections on HUD and hand tracks. Switching to the actions page clears the highlights |
 | Clip editor avatars | Opening a clip's keyframe editor shows the editor's player face at the tail of the clip bar; multiple editors appear side by side, pinned to the right edge when the tail is out of view |
 | Selection sync | Form, keyframe, and replay clip selections are broadcast to online players |
 | Form lock | When the same replay form is in use, it is displayed as locked to prevent concurrent edits |
@@ -59,18 +69,18 @@ Each approval covers only the listed sources and content for the current connect
 
 | Feature | Description |
 |---|---|
-| Invite and claim | Right-click Record Replay to invite players. The first claim prompts each remote player to download the room's film. Once all players have verified the film and claimed a replay, the host can start recording |
+| Invite and claim | Right-click Record Replay to invite players. Each remote player downloads the room's film on their first claim. Once all players have verified the film and claimed a replay, the host can start recording |
 | Room list | The replay list scrolls, and every row shows a model preview (following BBS' list model preview setting), its length and its keyframe count; participants and progress sit on the right |
 | Read-only progress board | After recording starts the room turns read-only: replays handed in, elapsed time and the members still recording, so those who handed in can wait on the board |
 | Hidden re-recorded actors | While recording, the old bodies of the claimed replays are hidden, so the previous cast does not stand next to the real players |
-| Automatic merge | After everyone submits a take, the server merges the replays and offers the resulting film to all participants for download |
+| Automatic merge | After everyone submits a take, the server merges the replays. Participants receive the film update according to their notification settings |
 
 ### Films, commits, and branches
 
 | Feature | Description |
 |---|---|
-| Film sync | Film selection, screen state, and keyframe/track edits are pushed in real time; adding, removing, and undoing camera timeline clips is also synced to the current branch |
-| Edit order | Pending edits are sent before a manual save. The server applies edits, undos, and saves in the order it receives them, using the branch and permissions at save time |
+| Film sync | Film selection, screen state, keyframes, and track edits sync in real time. Collaborators on the same branch see clips added to or removed from the camera timeline, including changes made by clearing the timeline, undoing, or redoing an edit |
+| Edit order | Before a manual save, the client sends all pending edits. Before an undo or redo, it sends any pending edits affected by that action. The server processes changes in order and checks the branch and permissions at save time |
 | List sync | Every client refreshes after a film is added, renamed, or deleted |
 | Film copy and paste | Paste a copy from the multiplayer film list to keep its camera keyframes, actors, actor track animations, and description |
 | Film list | The left column shows each film's commit count, current branch, and latest commit time, with search, All/Shown/Current filters, and sorting by name, latest commit, or commit count |
@@ -89,7 +99,7 @@ Each approval covers only the listed sources and content for the current connect
 | Feature | Description |
 |---|---|
 | Three permission levels | 0 read-only / 1 edit / 2 manage, broken down by feature domain |
-| Feature domains | Morphing, films, recording, model blocks, particles, model editor, textures, audio, upload |
+| Feature domains | Morphing, films, recording, model blocks, particles, model editor, textures, audio, video, fonts, structures, form categories, other assets, upload |
 | Asset locks | Models, films, and model blocks can be restricted with a whitelist/blacklist |
 | Lock display | Players without permission see a closed lock; the creator/admin sees a management badge |
 | Lock enforcement | The server re-checks uploads, saves, right-clicks, and breaking; locked blocks cannot be broken or opened by unauthorized players |
@@ -97,7 +107,7 @@ Each approval covers only the listed sources and content for the current connect
 | Film write guard | Film saves, renames, deletions, undos, and folder operations all go through `FilmWriteGuard` |
 | Clip locks | Individual camera timeline clips can be locked to a whitelist or blacklist; the lock lives in the clip's own data and travels with the film |
 | Clip lock display | A locked clip draws a lock mark on its bar; the panel of a player without permission turns grey and the Edit button becomes a lock button |
-| Clip lock enforcement | The server re-checks whole-film snapshots, whole camera clip lists, and undos; a list replacement cannot add, replace, or delete a lock, and locks stay with their clips across reordering. Level 2 can bypass clip locks, but cannot change a lock or drop keyframe locks through a list replacement. Unauthorized changes are restored from the branch copy |
+| Clip lock enforcement | The server checks permissions on saves, camera timeline updates, undos, and redos. Locks stay with their clips when reordered. Level 2 can bypass clip locks but cannot use a list replacement to rewrite locks or remove keyframe locks. The server restores unauthorized changes from the current branch |
 | Clip lock permissions | Adding or removing a lock requires BBS level 1 or above; level 2 can bypass clip locks and keep editing |
 | Lock clips when editing | A switch in the keyframes tab of the project settings (off by default). With it on, opening a clip's keyframe editor locks that clip to you, and closing the editor releases it, removing only this automatic lock while manual locks stay. While locked, you and the players editing the same clip at the same time keep editing, including those who join later; everyone else can neither open its keyframe editor nor change it on the timeline |
 | Keyframe locks | The lock icon in the keyframe editor's context menu freezes a selected keyframe range at once, across several tracks, in replay tracks and camera clips alike; players of level 1 and above see an open lock used to add or remove locks, while everyone else sees a closed, inactive one |
@@ -109,22 +119,28 @@ Each approval covers only the listed sources and content for the current connect
 
 ### Asset synchronization
 
-| Feature | Description |
+The default shared folder is `config/bbs/assets/`. Together recognizes models (`models`), textures (`textures`), audio (`audio`), particles (`particles`), video (`video` or `videos`), fonts (`fonts`), structures (`structures`), and form categories (`form_categories`). Other eligible files fall under **Other assets**. Together skips hidden files, temporary files, and common backup files.
+
+Films are requested separately by name and branch. The client caches downloaded copies for the current connection. Opening a remote film checks common asset references and POV hand resources. With notifications on, the prompt lists missing assets and their sources.
+
+| Operation | How it works |
 |---|---|
-| Manifest sync | The server publishes asset paths, SHA-1, SHA-256, size, and mtime |
-| Asset downloads and uploads | Clients present manifest changes for approval before downloading. Enabled uploads follow the client settings and server permissions |
-| Conflict arbitration | Uploads carry the server mtime as a CAS token to avoid overwriting someone else's changes |
-| Verification and writes | The client checks the approved size and SHA-256 before replacing local files. The server verifies the uploads it receives |
-| Chunk isolation | Multi-chunk temp files are isolated per player, with their cumulative size verified |
-| Hot reload isolation | Download and upload staging files do not trigger model hot reloads. After a full directory scan in a file-watch tick, remaining file events in that tick do not scan the directory again, reducing stalls on slow disks |
-| Upload receipt | The server answers "ok" only after verifying and writing the file; a refusal carries a reason code, and the client retries transient codes or gives up on permanent ones |
-| Inventory receipt | Asset reports and film inventories carry an id and the server acknowledges them once applied; the client advances its snapshot only after the receipt, so a dropped report is sent again |
-| Send-rejection receipt | When the send queue is full or a transfer did not finish, the server answers with a reason instead of counting the file as delivered; the client retries a bounded number of times |
-| Size ceiling | Server and client share `asset_sync_max_mb` |
-| CDN (optional) | Approved files eligible for CDN delivery use the listed CDN first. The game server listed in the same review can supply the same content if CDN delivery fails |
-| Form categories | BBS user categories live in `assets/form_categories/` and are shared through the asset sync; an existing `settings/forms` folder is migrated on first launch |
-| Anti-resurrection | Model deletion tombstones are persisted, so offline clients cannot re-upload deleted models |
-| Restore | `/bbstogether restore <model>` clears the tombstone and allows re-uploading |
+| Check for changes | The client compares local files with the server’s file list, SHA-256 checksums, and deletion records. Choose **Check for downloads** or **Check for uploads** in the BBS tools panel to check manually |
+| Select files for upload | Automatic checks skip **Other assets**, certain project files, archives and suspected placeholders. Manual checks can include these files. With notifications on, the upload prompt flags suspected placeholders |
+| Prevent repeat transfers | Together skips folders already uploading. If a file repeatedly switches between upload and download, automatic sync pauses for that file for five minutes. A manual check lets you retry immediately |
+| Resolve conflicts | Together compares changes against the last version both sides shared during this connection. Turn on notifications in advance to review replacements and decline a download to keep your local copy |
+| Verify and retry | Each side checks file sizes and SHA-256 checksums and confirms completion after saving. Temporary failures have a limited number of retries. Review the files again if their contents change after approval |
+| Update models | Changes under each top-level model folder are staged and verified as a group. Model definitions identify nested models and their skins, textures, and animations |
+| Refresh the model list | Temporary transfer files do not trigger a refresh. BBS scans the full model folder at most once per batch of file changes |
+| Update form categories | When creating the shared folder, Together copies existing categories from `settings/forms`. Batch updates check the folder version, category IDs, and file numbering |
+| File size limits | The default limit is 256 MiB per file. The lower enabled limit on either side applies, with a 2 GiB maximum even at 0. An oversized file is flagged and blocks the associated model or category batch |
+| Delete shared files | Local deletion affects only your copy. When an administrator deletes a shared file, the client follows your notification settings. Together skips automatic deletion of an entire model if any eligible file in its folder was added or edited locally or has yet to be verified during this connection |
+| Recover files | The server archives deleted model folders. Administrators can look up file checksums and use them to delete, restore, or roll back ordinary files to their previous version |
+| Download from a CDN | Together can download files up to 512 MiB each from the configured read-only CDN. If a download fails, Together tries to fetch the same content from the game server |
+
+Together uploads assets to the game server. The native BBS CDN upload tool syncs your local folder to the CDN and may delete files that exist only on the CDN.
+
+The server stores deleted models, deleted files, and the previous version of each ordinary file in `config/bbs/.assets-together/` by default. A custom asset folder uses a sibling archive named `.<folder>-together/`. Back up the asset folder, the archive, and the world’s deletion records together.
 
 ### Server audit
 
@@ -135,7 +151,8 @@ Each approval covers only the listed sources and content for the current connect
 | Source tagging | Client-reported entries are marked "reported by client (not verified by server)" |
 | Permission protection | Non-OP players are shown anonymously; deleting logs requires OP or BBS level 2 |
 | Persistence | `<world>/bbs/behaviors/`, UTF-8 + atomic writes |
-| Rate limiting | Behavior reports and manifest queries are rate-limited per player |
+| Transfer records | Distinguish files sent from writes confirmed by the client, failures, and pending confirmations |
+| Rate limiting | The server limits activity reports and asset list requests per player |
 
 ## Permission levels
 
@@ -168,13 +185,14 @@ Each approval covers only the listed sources and content for the current connect
 | Manage textures, upload textures | ❌ | ✅ | ✅ |
 | Manage audio, upload audio | ❌ | ✅ | ✅ |
 | Edit particle schemes, upload particles | ❌ | ✅ | ✅ |
-| Upload any asset (prerequisite for the items above) | ❌ | ✅ | ✅ |
+| Upload video, fonts, structures, form categories or other assets (separate domains) | ❌ | ✅ | ✅ |
+| Upload permission (required for every upload above) | ❌ | ✅ | ✅ |
 | Can an admin allow only a few of them (restricted editing) | ❌ | ✅ | ❌ no restrictions |
 | Lock and unlock assets | ❌ | ✅ | ✅ |
 | Use an asset someone else locked | ❌ | ❌ locked out | ✅ locks never apply to you |
 | Change other players' levels or domain scope | ❌ | ❌ | ✅ |
 | `/bbsop` command (query/set player levels) | ❌ | ❌ | ✅ |
-| `/bbstogether restore` | ❌ | ❌ | ✅ |
+| `/bbstogether restore`, `/bbstogether asset` | ❌ | ❌ | ✅ |
 | `/bbstogether record`, `diag` | ❌ | ❌ | ❌ server operators only |
 | Own actions written to the behavior log | ❌ | ✅ | ✅ |
 | View the behavior log | ❌ | ❌ anonymous entries only | ✅ real names and the online list |
@@ -187,67 +205,86 @@ Each approval covers only the listed sources and content for the current connect
 
 ✅ allowed · ❌ not allowed · — not applicable
 
-Two more things: level 0 can still submit model deletion requests, but the model is only deleted after level 2 or a server operator approves it; uploading a single model, texture, audio file, or particle still fails when the upload domain is denied, even if the matching edit domain is allowed.
+Level 0 can submit model deletion requests. A level 2 admin or server operator must approve each deletion. Every upload requires both the upload permission and the corresponding content domain.
 
 ## Server commands
 
 | Command | Description | Permission |
 |---|---|---|
 | `/bbstogether record <player>` | Toggle the target player's recording state | OP |
-| `/bbstogether restore <model>` | Clear the model deletion tombstone, allowing re-upload | OP or BBS 2 |
+| `/bbstogether restore <model>` | Restore archived model files and clear the deletion marker, including legacy markers | OP or BBS 2 |
+| `/bbstogether asset info <relative path>` | Read the SHA-256 of the current or deleted file | OP or BBS 2 |
+| `/bbstogether asset delete <digest> <relative path>` | Archive an ordinary shared file | OP or BBS 2 |
+| `/bbstogether asset restore <digest> <relative path>` | Restore a deleted file to an available path | OP or BBS 2 |
+| `/bbstogether asset rollback <digest> <relative path>` | Restore an ordinary file from its previous version | OP or BBS 2 |
+| `/bbstogether upload` | Request an asset list refresh for online collaborators | In-game OP |
 | `/bbstogether diag` | Print asset sync/queue diagnostics | OP |
 | `/bbsop <player> [0-2]` | Query or set a BBS permission level | OP/console/BBS 2 |
 | `/bbsop <player> grant <domain> <allow\|deny>` | Allow/deny a domain for level 1 | OP/console/BBS 2 |
 | `/bbsop <player> grant reset` | Restore level 1 to unrestricted | OP/console/BBS 2 |
 
-Feature domains: `morph`, `film`, `record`, `model_blocks`, `particles`, `model_editor`, `textures`, `audio`, `upload`.
+Asset uploads require both `upload` and permission for the relevant content type. Administrators can manage these domains with `/bbsop`.
+
+| Purpose | Domains |
+|---|---|
+| Morphing, films, recording, model blocks | `morph`, `film`, `record`, `model_blocks` |
+| Particles, models, textures, audio | `particles`, `model_editor`, `textures`, `audio` |
+| Video, fonts, structures, form categories, other assets | `video`, `fonts`, `structures`, `form_categories`, `other_assets` |
+| Uploads | `upload` |
+
+For editors with an existing allowlist, grant the five new asset permissions introduced in protocol 11 as needed.
 
 ## Installation and deployment
+
+Choose the build for your Minecraft version on Modrinth or in your launcher. When updating an existing installation, also check the collaboration protocol version.
 
 | Step | Action |
 |---|---|
 | 1 | Install Minecraft 1.20.1 or 1.20.4, Fabric Loader, Fabric API, and the matching BBS FS version |
 | 2 | Put `together-link-2.1.3-1.20.1-1.20.4.jar` into the `mods/` folder on both client and server |
 | 3 | Start the server, then run `/bbsop <player> 2` from the console or as OP to set up an admin |
-| 4 | Connect all clients to the same server; client and server must run the same version |
+| 4 | Confirm the server and all collaborating clients use protocol 11, then connect |
 | 5 | Review the consent window that appears after joining, select both required options, and choose **Enable Together** |
 
 > For Minecraft 1.21.11, follow the same steps with `together-link-2.1.3-1.21.11.jar` and BBS `2.7-1.21.11`.
 
 ## Configuration
 
-Config file: `config/bbs/settings/bbs_together.json`.
+Settings are stored in `config/bbs/settings/bbs_together.json`.
 
 | Setting | Default | Description |
 |---|---|---|
 | `consent.accept_edits` | off | Share BBS collaboration data. Required to enable Together |
-| `consent.accept_downloads` | off | Acknowledge the review process for downloads and local file changes. Optional |
+| `consent.accept_downloads` | off | Acknowledge how downloads and local file sync work. Optional |
 | `consent.accept_uploads` | off | Allow uploads when using the relevant features. Required to enable Together |
 | `cdn.url` / `cdn.token` | empty | Optional read-only CDN address and token. If a download fails, the listed game server can provide the same file |
-| `cdn.download` | on in multiplayer, off in single-player | Show missing or updated assets for approval before downloading |
-| `cdn.upload` | on in multiplayer, off in single-player | Automatically upload local changes as permitted by the server |
-| `cdn.receive` | off | Show pop-ups for film, branch and asset changes, commit comparisons and snapshots |
+| `cdn.download` | on in multiplayer, off in single-player | Receive asset updates from the server. You can still check manually when this is off |
+| `cdn.upload` | on in multiplayer, off in single-player | Automatically check for and upload eligible local assets. You can still check manually when this is off |
+| `cdn.receive` | off | Ask before each transfer when on. Automatically approve current, queued, and future film and asset transfers when off |
 | `cdn.progress_bar` | on | Show the sync status widget in the bottom-left corner |
 | `cdn.progress_bar_always` | off | Show a small status dot while idle |
-| `server.auto_sync` | off | Watch for asset changes automatically |
-| `server.asset_sync_max_mb` | 256 | Per-file size ceiling; 0 = unlimited |
+| `server.auto_sync` | off | Check and sync when local assets change while uploads are enabled |
+| `server.auto_sync_cooldown_sec` | 20 | Minimum interval between automatic checks triggered by local changes, from 5 to 300 seconds |
+| `server.asset_sync_max_mb` | 256 | Per-file size limit in MiB. A 2 GiB maximum applies even at 0 |
 | `server.asset_upload_kbps` | 0 | Client upload rate limit; 0 = unlimited |
 | `server.asset_egress_kbps` | 0 | Server total egress limit; 0 = unlimited |
 | `server.asset_ingress_kbps` | 0 | Server total ingress limit; 0 = unlimited |
 | `behaviors.behavior_log_limit` | 1000 | Maximum number of behavior log entries |
-| `edit_lock_clips` (keyframes tab) | off | Lock a clip while its keyframe editor is open and release it when the editor closes. Only you and the players editing the same clip at that time keep editing; only the automatic lock is released, manual locks stay |
 | `coop.coop_invite_seconds` | 60 | Co-op recording invite lifetime (seconds) |
+| `keyframes.edit_lock_clips` | off | Opening a clip’s keyframe editor locks the clip automatically. Closing it releases that lock. Current co-editors can keep editing, and manual locks still apply |
 
 ## Compatibility
 
 | Scenario | Behavior |
 |---|---|
 | BBS-only/vanilla server | Together permissions and sync stay disabled; BBS editing keeps working |
-| Together 2.1.2 and earlier | Collaboration with 2.1.3 requires an update on both ends |
-| BBS-Cubed | The context menu is filtered while categories are built, keeping addon additions |
+| Together protocol 10 and earlier | Update both ends to protocol 11 to enable collaboration |
+| BBS-Cubed | Context menus respect permissions and retain entries added by extensions |
+| BBS-POV 1.1.1 | Optional on Minecraft 1.20.1 clients. Install it to edit or preview POV effects |
+| BBS-POV 1.1.1 with BBS-Cubed 3.5.9 | Use the original JARs. Together coordinates POV’s item-use checks with Cubed’s replay resampling protection |
 | Film branches | Saves on non-default branches go to branch storage instead of overwriting the main film |
-| CDN | Read-only download fallback; no CDN upload or CDN manifest |
-| Conflict token | A CAS based on server mtime, not a strictly monotonic revision |
+| CDN | Eligible downloads use the configured read-only CDN first and fall back to the game server |
+| Conflicts | Only one concurrent request can create a file at a given path. Updates check file checksums and folder versions |
 | Behavior log | Source tags, type/length validation, and rate limiting; no server signature/audit chain |
 
 ## Building
@@ -256,7 +293,7 @@ Config file: `config/bbs/settings/bbs_together.json`.
 |---|---|
 | `.\gradlew.bat build` | Build the universal artifact (1.20.1 / 1.20.4) |
 | `build/libs/together-link-2.1.3-1.20.1-1.20.4.jar` | Primary release artifact |
-| `.\gradlew.bat -I scripts/audit/film_sync.gradle verifyFilmSync` | Test packet size limits, replay chunks, position keyframes, and malformed sync data without starting a world |
+| `.\gradlew.bat -I scripts/audit/film_sync.gradle verifyFilmSync` | Run offline checks for transfer approvals, automatic sync cooldowns, film edits, merges, locks, packet limits, POV data and references, model paths, concurrent uploads, batch validation, and file recovery |
 | `.\gradlew.bat build1204` | Compile-only verification for 1.20.4; the artifact has a `-verify` suffix and is not released |
 | `.\gradlew.bat runClient1204` | Start the 1.20.4 dev client (`run-1.20.4-client/`) |
 | `.\gradlew.bat runServer1204` | Start the 1.20.4 dev server (`run-1.20.4-server/`) |
@@ -269,6 +306,10 @@ Config file: `config/bbs/settings/bbs_together.json`.
 > Run `build`, `build1204`, and `build12111` as three separate commands: Gradle rejects two invocations of the same included build path in one command.
 
 Build tooling pins Loom to `1.15.5` to avoid build differences caused by snapshot versions.
+
+The 1.20.x builds include MixinSquared 0.3.7. Together enables replay compatibility only when it detects the conflict between BBS-POV and an older BBS-Cubed build.
+
+For 1.20.1 development, if `run/mods/BBS-POV-1.1.1-1.20.1-zh_CN.jar` is present, `runClient` runs `preparePovDevMods` to copy local mods into `build/pov-dev/mods` and add the Mixin method signatures Loom needs to the POV copy. Regular game installations use the original plugin.
 
 `runClient12111` and `runClient12111B` can join a server on launch with `-PjoinServer=127.0.0.1:25565`:
 
@@ -284,8 +325,8 @@ Build tooling pins Loom to `1.15.5` to avoid build differences caused by snapsho
 
 | Directory | Contents |
 |---|---|
-| `src/main/java/.../locks` | Asset locks, clip locks, keyframe locks, deletion tombstones, persistence |
-| `src/main/java/.../network` | Server networking, asset sync, film write policy, crusher |
+| `src/main/java/.../locks` | Asset, clip, and keyframe locks and persistent model deletion records |
+| `src/main/java/.../network` | Server networking, asset sync, film saves, and packet splitting |
 | `src/main/java/.../commits` | Commit graph, branch working copies, diffs, atomic writes |
 | `src/main/java/.../bbsop` | Permission levels and feature domains; `BbsOpPermission` holds the level checks |
 | `src/main/java/.../behaviors` | Behavior log |
@@ -321,25 +362,42 @@ Before a release, confirm each item:
 
 - Together now asks for consent once when you join a compatible server or open your world to LAN. Uploads and downloads are off in private single-player worlds.
 - Added **Consent** above **Asset Sync** in settings. Together saves each of the three choices. Only the first and third options are required to enable Together.
-- Moved **Together consent** and **Pending transfer reviews** under **BBS Together Sync** in the Utility panel and removed the extra message below the CDN buttons.
-- Fixed pop-ups for film, branch and asset changes, commit comparisons and snapshots appearing while **Receive change notifications** was off. You can now mute notifications directly from a pop-up. The switch updates in both settings and the Utility panel.
+- Moved **Together consent** to **BBS Together Sync** in the Utility panel. Removed the **Pending transfer reviews** list and button and the extra hint below the CDN button.
+- Select the crossed-out speech bubble in a transfer prompt to turn off notifications. The Utility panel and Settings update together.
+- Fixed folder upload and other transfer prompts appearing with **Receive change notifications** off. Turning off notifications immediately approves current, queued, and future film and asset transfers, including manual checks, branch switches, and cooperative recording downloads.
+
+#### BBS-POV compatibility
+
+- Fixed a startup crash when using BBS-POV 1.1.1 and BBS-Cubed 3.5.9 together on Minecraft 1.20.1. POV’s item-use checks and Cubed’s resampling protection now work together.
+- Fixed an issue that could prevent BBS from loading the English and Simplified Chinese language files bundled with BBS-POV 1.1.1.
+- Cursors and keyframe selections now sync on the POV HUD and hand timelines. Switching to the actions page clears previous highlights. Collaboration continues when you return to the BBS replay editor.
+- Improved film saves and recording merges for groups with mixed POV installations. Dedicated servers and clients without POV preserve recognized POV settings, tracks, actions, and camera clips.
 
 #### Film editing and cooperative recording
 
-- Fixed a disconnect that could occur when adding a new disguise, duplicating a replay, or reordering a large replay list in multiplayer. Other editors keep their selection when the list changes.
-- Fixed missing position keyframes on the server after right-clicking the preview to move a model to the cursor. Moves and undo operations use the replay ID on the current branch.
-- Cooperative recording waits for every member to load and verify the room's film. If you decline a download or the request expires, claim the replay again to retry.
-- Adding or removing a camera timeline clip now syncs the change to the current branch, and undo follows the same path; undoing the only clip leaves a valid empty timeline. Manual saves and undos first send pending edits, and the server applies edits, undos, and saves in the order received.
-- Whole-list replacements and undos now respect clip and keyframe locks: locked content cannot be deleted or changed, locks stay with their clips when reordered, and unauthorized changes are restored from the branch copy.
-- Fixed full-film saves overwriting collaborators' edits. Before saving, the server merges the submitted film with the branch working copy using the saver's last received film as the base. Edits that other players have synced to camera clips, replays, keyframes, and actor tracks are preserved, while content protected by clip and keyframe locks keeps the server version. After the merged result is broadcast, collaborators' unsent local edits are reapplied and keep syncing.
-- The file watcher ignores download and upload staging files. After a full model directory scan in one watch tick, the remaining file events in that tick skip further scans, avoiding repeated reloads and stalls on slow disks.
-- Opening a clip's keyframe editor shows the editor's player face at the tail of the clip bar. Faces of several editors on the same clip appear side by side and disappear when the editors close it; when the clip's tail is out of view, the faces stay pinned to the timeline's right edge. Only viewers of the same film on the same branch see the faces, and this indicator is independent of the "Lock clips when editing" setting.
+- Fixed disconnects when adding a disguise, duplicating a replay, or changing replay order in multiplayer. Other editors keep their replay selection when the list refreshes.
+- Fixed missing position keyframes on the server after right-clicking the preview to move a model. Moves and undos sync by replay ID on the current branch.
+- Fixed an issue in multiplayer film editing where new camera clips could disappear and deleted clips could reappear. Clearing the timeline, undoing, and redoing edits also sync to the current branch.
+- Before a manual save, undo, or redo, the client sends the relevant edits first. The server processes them in order so newly added clips are included in the save.
+- Fixed a save failure that could occur after another editor inserted or removed a clip earlier in the timeline.
+- The server uses the last film state synced with the editor to merge camera clips, replays, keyframes, and actor tracks on the current branch. Each client reapplies pending local edits after receiving the merged film.
+- Clip and keyframe locks stay with their clips when reordered. If another editor has changed or locked the affected content, the server blocks conflicting undo or redo requests and sends back the current branch’s data.
+- Collaborators on the same film and branch see the avatars of players editing a clip’s keyframes. Avatars appear side by side at the end of the clip, stay at the right edge when the end scrolls out of view, and disappear when the editor closes. This works independently of **Lock clips when editing**.
+- Fixed particle operations affecting films with the same name. The server updates history, locks, and notifications only after film or folder operations succeed.
+- Cooperative recording waits for everyone to load and verify the room’s film. If a download is declined or a request expires, participants can claim the replay again.
 
-#### Transfers and compatibility
+#### Collaboration and file transfers
 
-- Review sources, sizes, and local file changes before downloading films or updating a batch of assets. The client verifies the downloaded content before applying it.
-- Packet size checks now include the session identifier to prevent disconnects when a packet exceeds the game's size limit.
-- Collaboration now uses protocol **10** (adds clip editor avatar sync). Update the server and all participating clients to **2.1.3** together.
+- The client downloads films by branch and caches them for the current connection. With notifications on, you can review film details before downloading and check for missing assets when opening a film. The server reports oversized films and full queues separately.
+- Clients compare asset lists locally. With notifications on, you can review uploads by folder and downloads by batch. Both sides use SHA-256 checksums to identify changes, check for conflicting files, and confirm completion after saving.
+- Fixed repeated uploads of the same folder. Automatic sync combines local changes made in quick succession and rechecks the connection and upload settings before retrying.
+- Automatic model deletion now skips the entire folder if any eligible file was added or changed locally or has yet to be verified during this connection.
+- Model and form category updates are verified in batches. Improved handling of nested models, category reordering, and deletion of the last category. Oversized files are flagged and block their batch. Interrupted transfers clear temporary files.
+- Added permissions for video, fonts, structures, form categories, and other assets. Uploads also require permission for the content type. Administrators can archive and restore models and use checksums to delete, restore, or roll back ordinary shared files.
+- Fixed a freeze caused by repeated scans of the model folder after approving a batch download in BBS. The file watcher ignores temporary transfer files and combines model list refreshes within each batch of file changes.
+- Updating a particle scheme requests a cache refresh. The server records completed downloads after client confirmation.
+- Packet size checks include the connection identifier to prevent disconnects caused by oversized packets. Transfer results are matched by connection, task, path, and checksum so late responses cannot complete a newer transfer.
+- **Collaboration protocol 11** covers clip editor avatars, asset lists, and transfer confirmations. Update the server and all collaborating clients to a 2.1.3 build that supports protocol 11.
 
 ### v2.1.2
 

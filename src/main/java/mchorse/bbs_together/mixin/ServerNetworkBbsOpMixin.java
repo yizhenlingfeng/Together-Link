@@ -25,9 +25,9 @@ import mchorse.bbs_together.locks.ClipLockGuard;
 import mchorse.bbs_together.locks.KeyframeLockGuard;
 import mchorse.bbs_together.network.FilmLoadContext;
 import mchorse.bbs_together.network.FilmWriteGuard;
+import mchorse.bbs_together.network.FilmOperations;
 import mchorse.bbs_together.network.ServerCrusherPool;
 import mchorse.bbs_together.network.TogetherServerNetwork;
-import mchorse.bbs_together.utils.AssetPaths;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.network.PacketByteBuf;
 import net.minecraft.server.MinecraftServer;
@@ -221,14 +221,12 @@ public class ServerNetworkBbsOpMixin
                                 return;
                             }
 
-                            boolean created = together$createFilm(player, id, data.get("data"));
-
-                            ServerNetwork.sendManagerData(player, callbackId, op, new ByteType(created));
-
-                            if (created)
-                            {
-                                TogetherServerNetwork.broadcastFilmListChanged(server, player);
-                            }
+                            server.execute(() -> {
+                                if (server.getPlayerManager().getPlayer(player.getUuid()) != player) return;
+                                boolean created = together$createFilm(player, id, data.get("data"));
+                                ServerNetwork.sendManagerData(player, callbackId, op, new ByteType(created));
+                                if (created) TogetherServerNetwork.broadcastFilmListChanged(server, player);
+                            });
 
                             break;
                         }
@@ -269,117 +267,9 @@ public class ServerNetworkBbsOpMixin
                         TogetherServerNetwork.mergeAndSaveFilm(player, id, branch, incoming);
                         break;
                     }
-                    case RENAME:
+                    case RENAME, DELETE, ADD_FOLDER, RENAME_FOLDER, DELETE_FOLDER:
                     {
-                        String from = data.getString("from");
-                        String to = data.getString("to");
-
-                        if (!mayEditFilms
-                            || !FilmWriteGuard.canWrite(player, from)
-                            || !FilmWriteGuard.canWrite(player, to))
-                        {
-                            if (!AssetLockManager.canEdit(player.getUuid(), AssetLockType.FILM, from)
-                                || !AssetLockManager.canEdit(player.getUuid(), AssetLockType.FILM, to))
-                            {
-                                AssetLockManager.notifyLocked(server, player, AssetLockType.FILM);
-                            }
-
-                            return;
-                        }
-
-                        films.rename(from, to);
-                        AssetLockManager.rename(AssetLockType.FILM, from, to);
-                        break;
-                    }
-                    case DELETE:
-                    {
-                        if (!mayEditFilms || !FilmWriteGuard.canWrite(player, id))
-                        {
-                            if (!AssetLockManager.canEdit(player.getUuid(), AssetLockType.FILM, id))
-                            {
-                                AssetLockManager.notifyLocked(server, player, AssetLockType.FILM);
-                            }
-
-                            return;
-                        }
-
-                        films.delete(id);
-                        AssetLockManager.removeForAsset(AssetLockType.FILM, id);
-                        break;
-                    }
-                    case ADD_FOLDER:
-                    {
-                        if (!mayEditFilms)
-                        {
-                            return;
-                        }
-
-                        ServerNetwork.sendManagerData(player, callbackId, op, new ByteType(films.addFolder(data.getString("folder"))));
-                        break;
-                    }
-                    case RENAME_FOLDER:
-                    {
-                        String from = data.getString("from");
-                        String to = data.getString("to");
-
-                        if (!mayEditFilms || !FilmWriteGuard.canWriteFolder(player, from))
-                        {
-                            return;
-                        }
-
-                        ArrayList<String> moved = new ArrayList<>();
-
-                        for (String key : films.getKeys())
-                        {
-                            if (key.equals(from) || key.startsWith(from + "/"))
-                            {
-                                moved.add(key);
-                            }
-                        }
-
-                        ServerNetwork.sendManagerData(player, callbackId, op, new ByteType(films.renameFolder(from, to)));
-                        AssetLockManager.renamePrefix(AssetLockType.FILM, from, to);
-
-                        for (String oldId : moved)
-                        {
-                            String newId = to + oldId.substring(from.length());
-                            FilmCommitStore.renameFilm(oldId, newId);
-                            FilmBranchStore.renameFilm(oldId, newId);
-                            TogetherServerNetwork.applyFilmRenameRuntime(server, oldId, newId, player.getUuid());
-                        }
-
-                        break;
-                    }
-                    case DELETE_FOLDER:
-                    {
-                        String folder = data.getString("folder");
-
-                        if (!mayEditFilms || !FilmWriteGuard.canWriteFolder(player, folder))
-                        {
-                            return;
-                        }
-
-                        ArrayList<String> deleted = new ArrayList<>();
-
-                        for (String key : films.getKeys())
-                        {
-                            if (key.equals(folder) || key.startsWith(folder + "/"))
-                            {
-                                deleted.add(key);
-                            }
-                        }
-
-                        ServerNetwork.sendManagerData(player, callbackId, op, new ByteType(films.deleteFolder(folder)));
-
-                        for (String deletedId : deleted)
-                        {
-                            TogetherServerNetwork.markFilmDeleted(deletedId);
-                            AssetLockManager.removeForAsset(AssetLockType.FILM, deletedId);
-                            FilmCommitStore.deleteFilm(deletedId);
-                            FilmBranchStore.forgetFilm(deletedId);
-                            TogetherServerNetwork.applyFilmDeleteRuntime(server, deletedId);
-                        }
-
+                        server.execute(() -> FilmOperations.process(server, player, callbackId, op, data));
                         break;
                     }
                     default:
@@ -400,7 +290,7 @@ public class ServerNetworkBbsOpMixin
     @Unique
     private static boolean together$createFilm(ServerPlayerEntity player, String id, BaseType data)
     {
-        if (data == null || !data.isMap() || !AssetPaths.isPublishable(id)
+        if (data == null || !data.isMap() || !FilmOperations.valid(BBSMod.getFilms(), id)
             || !FilmWriteGuard.canWrite(player, id, FilmCommitStore.BRANCH_MAIN))
         {
             return false;

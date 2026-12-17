@@ -5,9 +5,14 @@ import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayNetworkHandler;
 import net.minecraft.network.PacketByteBuf;
+import net.minecraft.text.Text;
 
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 
 /** Each connection needs its own handshake, even when the checkboxes are preselected. */
 public final class TogetherClientConsent {
@@ -52,6 +57,17 @@ public final class TogetherClientConsent {
         buf.writeInt(TogetherServerNetwork.PROTOCOL_VERSION);
         buf.writeUuid(selected.id);
         TogetherClientNetworking.send(TogetherServerNetwork.SERVER_HELLO, buf);
+        // Protocol 10 servers silently ignore an incompatible HELLO.
+        MinecraftClient client = MinecraftClient.getInstance();
+        CompletableFuture.delayedExecutor(15, TimeUnit.SECONDS)
+            .execute(() -> client.execute(() -> {
+                if (choice != selected || selected.accepted || connection != selected.handler) return;
+                revoke();
+                if (client.player != null) {
+                    client.player.sendMessage(Text.translatable(
+                        "bbs_together.consent.protocol_timeout", TogetherServerNetwork.PROTOCOL_VERSION), false);
+                }
+            }));
     }
 
     static Session accept(ClientPlayNetworkHandler handler, UUID id) {
@@ -108,9 +124,11 @@ public final class TogetherClientConsent {
     public static final class Session {
         final UUID id = UUID.randomUUID();
         final ClientPlayNetworkHandler handler;
-        final AtomicBoolean inventoryInFlight = new AtomicBoolean();
-        final AtomicBoolean inventoryDirty = new AtomicBoolean();
-        final AtomicBoolean filmInventoryInFlight = new AtomicBoolean();
+        final AssetTransferClient.SyncGuard syncGuard = new AssetTransferClient.SyncGuard();
+        final ConcurrentHashMap<String, String> sharedDigests = new ConcurrentHashMap<>();
+        final Set<String> uploadingFolders = new HashSet<>();
+        boolean autoSyncScheduled;
+        long lastAutoSyncMs;
         private volatile boolean accepted;
 
         private Session(ClientPlayNetworkHandler handler) {

@@ -13,37 +13,21 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
-/**
- * Pending "local edit → server" syncs, extracted from {@code UIFilmUndoHandlerMixin} so the
- * undo/redo sync path ({@code UIFilmPanelMixin#syncUndoAtIndex}) can coordinate with it.
- *
- * <p>Why the coordination matters: an undo/redo is broadcast with a server-side optimistic
- * lock (s_undo_sync — the entry's expected state travels along). A value that is about to be
- * reverted must not afterwards be re-sent from this queue with its rolled-back data as if it
- * were a fresh edit — that would bypass the guard. Conversely, if the edit that produced the
- * entry is still queued (never handed to the network), the server has to receive that
- * post-edit state BEFORE the undo packet, or the guard would compare against a stale
- * baseline and wrongly refuse the undo.</p>
- */
+/** Local edits waiting for sync. TogetherUndoSync claims pending values before a rollback. */
 public final class TogetherEditSyncQueue {
     private static final Set<BaseValue> QUEUE = new HashSet<>();
-    private static long lastFlush = 0L;
-    /** Bumped on every real edit, so diff views can rebuild only when something changed. */
     private static final AtomicLong EDIT_VERSION = new AtomicLong();
-    /** Whether local content changed since the last commit/full-film replacement. */
     private static final AtomicBoolean DIRTY = new AtomicBoolean();
 
     private TogetherEditSyncQueue() {
     }
 
     public static void add(BaseValue value) {
-        /* Passive per-second counter, not a user edit: syncing it every second also made the
-         * commit pane rebuild a full-film diff every second. */
         if ("time_spent_active".equals(value.getId())) {
             return;
         }
         QUEUE.add(value);
-        EDIT_VERSION.incrementAndGet();
+        markChanged();
         BaseValue section = value;
         while (section.getParent() != null && !(section.getParent() instanceof Film)) {
             section = section.getParent();
@@ -51,7 +35,6 @@ public final class TogetherEditSyncQueue {
         if (value.isSynced() || "camera".equals(section.getId()) || "replays".equals(section.getId())) {
             DIRTY.set(true);
         }
-        lastFlush = 0L;
     }
 
     /** Whether local film content changed since the last commit/full replacement. */
@@ -95,41 +78,20 @@ public final class TogetherEditSyncQueue {
         DIRTY.set(false);
     }
 
-    /** Drains queued edit syncs (throttled to 100 ms), same behavior as before the move. */
-    public static void flush(UIFilmPanel panel) {
-        if (QUEUE.isEmpty() || !TogetherClientNetwork.isConnected() || RemoteSyncApplyDepth.isApplyingRemoteSync()) {
-            return;
-        }
-        long now = System.currentTimeMillis();
-        if (now - lastFlush < 100L) {
-            return;
-        }
-        lastFlush = now;
-        sendAll(panel);
-    }
-
-    /**
-     * Drain now, ignoring the 100 ms throttle. Branch checkout needs every queued edit of the
-     * old branch on the server before the film is replaced with the new branch.
-     */
+    /** Send each subtree once, even when a clip and its entire timeline were both queued. */
     public static void flushNow(UIFilmPanel panel) {
         if (QUEUE.isEmpty() || !TogetherClientNetwork.isConnected() || RemoteSyncApplyDepth.isApplyingRemoteSync()) {
             return;
         }
-        lastFlush = System.currentTimeMillis();
-        sendAll(panel);
-    }
-
-    private static void sendAll(UIFilmPanel panel) {
         if (panel == null || panel.getData() == null) {
             QUEUE.clear();
             return;
         }
-        String filmId = ((Film)panel.getData()).getId();
-        HashSet<BaseValue> batch = new HashSet<>(QUEUE);
+        String filmId = panel.getData().getId();
+        List<BaseValue> batch = pending();
         batch.removeIf(value -> {
             for (BaseValue parent = value.getParent(); parent != null; parent = parent.getParent()) {
-                if (batch.contains(parent)) {
+                if (QUEUE.contains(parent)) {
                     return true;
                 }
             }

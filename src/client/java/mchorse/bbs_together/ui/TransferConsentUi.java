@@ -26,10 +26,11 @@ import net.minecraft.client.network.ClientPlayNetworkHandler;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
-/** Connection consent and dashboard controls for reviewing each proposed transfer. */
+/** Connection consent and transfer prompts on the client thread. */
 public final class TransferConsentUi {
-    private static final Map<String, Review> PENDING = new LinkedHashMap<>();
+    private static final Map<String, Review> PROMPTS = new LinkedHashMap<>();
 
     private TransferConsentUi() {}
 
@@ -45,7 +46,8 @@ public final class TransferConsentUi {
     }
 
     public static void remove(String key) {
-        PENDING.remove(key);
+        Review review = PROMPTS.remove(key);
+        if (review != null) review.close();
     }
 
     public static void promptOnJoin(MinecraftClient client) {
@@ -126,98 +128,83 @@ public final class TransferConsentUi {
         panel.buttons(enable, new UIButton(text("decline"), b -> panel.close()));
     }
 
-    public enum Prompt { ALWAYS, CHANGE_NOTIFICATION }
-
-    public static void offer(String key, IKey title, List<IKey> details, Runnable approve, Runnable decline) {
-        offer(key, title, details, Prompt.ALWAYS, approve, decline);
-    }
-
-    public static void offer(String key, IKey title, List<IKey> details, Prompt prompt, Runnable approve, Runnable decline) {
-        Review previous = PENDING.put(key, new Review(title, details, prompt, approve, decline));
+    public static void offer(String key, IKey title, Supplier<List<IKey>> details, Runnable approve, Runnable decline) {
+        Review previous = PROMPTS.remove(key);
         if (previous != null) {
-            previous.decline.run();
+            previous.close();
+            previous.onDecline.run();
         }
+        if (!TogetherSettings.assetSyncReceive.get()) {
+            approve.run();
+            return;
+        }
+        PROMPTS.put(key, new Review(key, title, details, approve, decline));
     }
 
-    public static void mutePendingChanges() {
-        // Re-enabling notifications should only surface new changes.
-        for (Review review : PENDING.values()) {
-            if (review.prompt == Prompt.CHANGE_NOTIFICATION) review.autoShow = false;
-        }
+    public static void approvePendingChanges() {
+        List.copyOf(PROMPTS.values()).forEach(Review::approve);
     }
 
-    public static void showPending(UIContext context, String key) {
-        Review review = PENDING.get(key);
-        if (review != null && review.autoShow) show(context, key, review);
+    public static void showPrompt(UIContext context, String key) {
+        Review review = PROMPTS.get(key);
+        if (review != null && review.panel == null) review.show(context);
     }
 
     public static void showNext(UIContext context) {
-        if (PENDING.isEmpty() || UIOverlay.has(context)) {
-            return;
-        }
-        for (var entry : PENDING.entrySet()) {
-            if (entry.getValue().autoShow) {
-                show(context, entry.getKey(), entry.getValue());
+        if (PROMPTS.isEmpty() || UIOverlay.has(context)) return;
+        for (Review review : PROMPTS.values()) {
+            if (review.panel == null) {
+                review.show(context);
                 return;
             }
         }
     }
 
-    public static void openPending(UIContext context) {
-        ConsentPanel panel = new ConsentPanel(text("pending"));
-        if (PENDING.isEmpty()) {
-            panel.line(text("empty"));
-        }
-        PENDING.forEach((key, review) -> panel.addRow(new UIButton(review.title, b -> {
-            panel.close();
-            if (PENDING.get(key) == review) {
-                show(context, key, review);
-            }
-        })));
-        panel.buttons(new UIButton(text("close"), b -> panel.close()));
-        panel.open(context);
-    }
-
     public static void clear() {
-        PENDING.clear();
-    }
-
-    private static void show(UIContext context, String key, Review review) {
-        review.autoShow = false;
-        ConsentPanel panel = new ConsentPanel(review.title);
-        if (review.prompt == Prompt.CHANGE_NOTIFICATION) {
-            panel.addNotificationButton();
-        }
-        review.details.forEach(panel::line);
-        panel.buttons(new UIButton(text("approve"), b -> {
-            panel.close();
-            if (PENDING.remove(key, review)) {
-                review.approve.run();
-            }
-        }), new UIButton(text("decline"), b -> {
-            panel.close();
-            if (PENDING.remove(key, review)) {
-                review.decline.run();
-            }
-        }));
-        panel.open(context);
+        var reviews = List.copyOf(PROMPTS.values());
+        PROMPTS.clear();
+        reviews.forEach(Review::close);
     }
 
     private static final class Review {
+        private final String key;
         private final IKey title;
-        private final List<IKey> details;
-        private final Prompt prompt;
-        private final Runnable approve;
-        private final Runnable decline;
-        private boolean autoShow;
+        private final Supplier<List<IKey>> details;
+        private final Runnable onApprove;
+        private final Runnable onDecline;
+        private ConsentPanel panel;
 
-        private Review(IKey title, List<IKey> details, Prompt prompt, Runnable approve, Runnable decline) {
+        private Review(String key, IKey title, Supplier<List<IKey>> details, Runnable approve, Runnable decline) {
+            this.key = key;
             this.title = title;
-            this.details = List.copyOf(details);
-            this.prompt = prompt;
-            this.approve = approve;
-            this.decline = decline;
-            this.autoShow = prompt == Prompt.ALWAYS || TogetherSettings.assetSyncReceive.get();
+            this.details = details;
+            this.onApprove = approve;
+            this.onDecline = decline;
+        }
+
+        private void show(UIContext context) {
+            if (!TogetherSettings.assetSyncReceive.get()) {
+                approve();
+                return;
+            }
+            panel = new ConsentPanel(title);
+            panel.addNotificationButton();
+            details.get().forEach(panel::line);
+            panel.buttons(new UIButton(text("approve"), b -> approve()), new UIButton(text("decline"), b -> close()));
+            panel.onClose(event -> {
+                if (PROMPTS.remove(key, this)) onDecline.run();
+            });
+            panel.open(context);
+        }
+
+        private void approve() {
+            if (!PROMPTS.remove(key, this)) return;
+            close();
+            onApprove.run();
+        }
+
+        private void close() {
+            if (panel != null) panel.close();
         }
     }
 
@@ -264,24 +251,18 @@ public final class TransferConsentUi {
         }
 
         private void addNotificationButton() {
-            ValueBoolean receive = TogetherSettings.assetSyncReceive;
-            UIIcon notifications = new UIIcon(Icons.BUBBLE, button -> {
-                receive.toggle();
-                if (!receive.get()) this.close();
-            }) {
+            UIIcon notifications = new UIIcon(Icons.BUBBLE, button -> TogetherSettings.assetSyncReceive.set(false)) {
                 @Override
                 protected void renderSkin(UIContext context) {
                     super.renderSkin(context);
-                    if (receive.get()) {
-                        for (int offset = -6; offset < 6; offset++) {
-                            int x = this.area.mx() + offset;
-                            int y = this.area.my() + offset;
-                            context.batcher.box(x - 1, y - 1, x + 1, y + 1, 0xFF000000 | Colors.NEGATIVE);
-                        }
+                    for (int offset = -6; offset < 6; offset++) {
+                        int x = this.area.mx() + offset;
+                        int y = this.area.my() + offset;
+                        context.batcher.box(x - 1, y - 1, x + 1, y + 1, 0xFF000000 | Colors.NEGATIVE);
                     }
                 }
             };
-            notifications.tooltip(() -> text(receive.get() ? "mute_changes" : "resume_changes").get(), Direction.LEFT);
+            notifications.tooltip(text("mute_changes"), Direction.LEFT);
             this.content.w(1F, -20);
             this.icons.add(notifications);
         }

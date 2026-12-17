@@ -12,10 +12,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(value = WatchDogProxy.class, remap = false)
 public class WatchDogProxyMixin {
-    /** A rename publishes a real asset and deletes its staging name. Only the former is an asset. */
     @Inject(method = "accept", at = @At("HEAD"), cancellable = true)
     private void together$ignoreStagingFiles(Path path, WatchDogEvent event, CallbackInfo ci) {
-        if (path.getFileName() != null && AssetPaths.isTransferTemp(path.getFileName().toString())) {
+        Path name = path.getFileName();
+        if (name != null && AssetPaths.isTransferTemp(name.toString())) {
             ci.cancel();
         }
     }

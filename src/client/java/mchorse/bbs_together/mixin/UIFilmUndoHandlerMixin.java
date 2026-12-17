@@ -68,7 +68,7 @@ public class UIFilmUndoHandlerMixin {
         if (RemoteSyncApplyDepth.isApplyingRemoteSync()) {
             return;
         }
-        TogetherEditSyncQueue.flush(this.together_getFilmPanel());
+        TogetherEditSyncQueue.flushNow(this.together_getFilmPanel());
     }
 
     @Unique

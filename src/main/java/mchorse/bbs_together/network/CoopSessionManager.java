@@ -145,7 +145,7 @@ public final class CoopSessionManager {
 
     private static long inviteDurationMs() {
         try {
-            return ((Number) TogetherSettings.coopInviteSeconds.get()).intValue() * 1000L;
+            return TogetherSettings.getCoopInviteSeconds() * 1000L;
         } catch (Exception e) {
             return 60_000L;
         }

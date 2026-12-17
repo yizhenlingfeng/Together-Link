@@ -165,21 +165,7 @@ public final class CoopClient {
             return;
         }
 
-        mchorse.bbs_mod.data.types.MapType keyframes = new mchorse.bbs_mod.data.types.MapType();
-
-        for (Object obj : recorder.keyframes.getChannels()) {
-            mchorse.bbs_mod.utils.keyframes.KeyframeChannel<?> channel = (mchorse.bbs_mod.utils.keyframes.KeyframeChannel<?>) obj;
-
-            if (!channel.isEmpty()) {
-                keyframes.put(channel.getId(), channel.toData());
-            }
-        }
-
-        mchorse.bbs_mod.data.types.MapType data = new mchorse.bbs_mod.data.types.MapType();
-
-        if (!keyframes.isEmpty()) {
-            data.put("keyframes", keyframes);
-        }
+        var data = RecordingSyncGate.recordingData(recorder.keyframes, null);
 
         if (data.isEmpty()) {
             TogetherClientNetwork.recordingSessionActive = false;
@@ -660,10 +646,6 @@ public final class CoopClient {
         boolean deny = CoopKeys.COOP_DENY.isHeld();
 
         if (accept && !prevAccept) {
-            /* The server commits the current branch and switches us to the host's branch.
-             * Flush edits still inside the 100 ms throttle, and when the branches differ attach
-             * the whole editor film so the commit also contains camera clips and structure
-             * changes (replay deltas are the only values the server applies live). */
             Film filmToCommit = prepareInviteAccept(invite);
             pendingInvite = null;
             sendRespond(invite.id, true, filmToCommit, TogetherClientNetwork.filmBranch(invite.filmId));
@@ -676,19 +658,15 @@ public final class CoopClient {
         prevDeny = deny;
     }
 
-    /**
-     * Drain queued edits and return the film the server should commit before switching branches.
-     * The film travels inside the accept packet, so it arrives before the accept on the same
-     * channel; returns {@code null} when the invitee is already on the host's branch.
-     */
+    /** Flush local edits and include the film when accepting an invitation switches branches. */
     private static Film prepareInviteAccept(Invite invite) {
         UIFilmPanel panel = CommitUi.filmPanel();
 
-        if (panel == null || panel.getData() == null || !(panel.getData() instanceof Film)) {
+        if (panel == null || panel.getData() == null) {
             return null;
         }
 
-        Film film = (Film) panel.getData();
+        Film film = panel.getData();
 
         if (invite.filmId == null || !invite.filmId.equals(film.getId())) {
             return null;

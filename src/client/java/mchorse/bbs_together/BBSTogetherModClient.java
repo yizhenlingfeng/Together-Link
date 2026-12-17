@@ -33,10 +33,10 @@ public class BBSTogetherModClient implements ClientModInitializer {
         }
         TogetherSettings.assetSyncReceive.postCallback((value, fromFile) -> {
             if (!TogetherSettings.assetSyncReceive.get()) {
-                TransferConsentUi.mutePendingChanges();
+                TransferConsentUi.approvePendingChanges();
             }
-            TogetherClientNetwork.sendSyncPref();
         });
+        TogetherSettings.assetSyncDownload.postCallback((value, fromFile) -> TogetherClientNetwork.sendSyncPref());
         BBSSettings.primaryColor.postCallback((value, fromFile) ->
             TogetherClientNetwork.sendPlayerColor(BBSSettings.primaryColor.get()));
         ClientTickEvents.END_CLIENT_TICK.register(client -> {

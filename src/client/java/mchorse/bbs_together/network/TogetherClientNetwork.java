@@ -1,30 +1,23 @@
 package mchorse.bbs_together.network;
 
-import mchorse.bbs_together.compat.PlayerCompat;
-
+import io.netty.buffer.Unpooled;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.FileVisitOption;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -33,11 +26,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicLong;
 import mchorse.bbs_mod.BBSMod;
 import mchorse.bbs_mod.BBSModClient;
 import mchorse.bbs_mod.BBSSettings;
@@ -55,7 +45,6 @@ import mchorse.bbs_mod.network.ClientPacketCrusher;
 import mchorse.bbs_mod.settings.values.base.BaseValue;
 import mchorse.bbs_mod.settings.values.base.BaseValueGroup;
 import mchorse.bbs_mod.ui.UIKeys;
-import mchorse.bbs_mod.ui.ContentType;
 import mchorse.bbs_mod.ui.dashboard.UIDashboard;
 import mchorse.bbs_mod.ui.film.UIClips;
 import mchorse.bbs_mod.ui.film.UIClipsPanel;
@@ -76,18 +65,20 @@ import mchorse.bbs_mod.film.replays.tracks.TrackId;
 import mchorse.bbs_together.CameraKeyframeSync;
 import mchorse.bbs_together.RemoteSyncApplyDepth;
 import mchorse.bbs_together.FilmSnapshotClient;
+import mchorse.bbs_mod.settings.values.core.ValueGroup;
+import mchorse.bbs_together.PovData;
 import mchorse.bbs_together.ReplayBackupSlots;
 import mchorse.bbs_together.ReplayIndexes;
 import mchorse.bbs_together.ReplayStructureRecovery;
 import mchorse.bbs_together.TogetherSettings;
-import mchorse.bbs_together.ui.TransferConsentUi;
 import mchorse.bbs_together.commits.FilmCommit;
+import mchorse.bbs_together.compat.PlayerCompat;
 import mchorse.bbs_together.locks.AssetLock;
 import mchorse.bbs_together.locks.AssetLockClient;
 import mchorse.bbs_together.locks.AssetLockMode;
 import mchorse.bbs_together.locks.AssetLockType;
 import mchorse.bbs_together.utils.AssetPaths;
-import mchorse.bbs_together.utils.FileHashes;
+import mchorse.bbs_together.ui.TransferConsentUi;
 import mchorse.bbs_together.utils.ModelPathUtils;
 import mchorse.bbs_together.sync.AssetAutoSyncWatcher;
 import mchorse.bbs_together.sync.AssetSyncTracker;
@@ -97,7 +88,6 @@ import mchorse.bbs_together.ui.commits.FilmCommitClient;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.network.PacketByteBuf;
 import net.minecraft.text.Text;
@@ -112,18 +102,16 @@ public class TogetherClientNetwork {
     private static final ClientPacketCrusher crusher = new CompressedClientPacketCrusher();
     private static volatile boolean isBBSTogetherOnServer = false;
     private static volatile int serverAssetMaxMb = -1;
-    /** Only acknowledged reports advance the baseline for incremental asset inventories. */
-    private static final Map<String, String> lastReportedSha1 = new HashMap<>();
-    public static final ConcurrentHashMap<UUID, Integer> playerColors = new ConcurrentHashMap();
-    public static final ConcurrentHashMap<UUID, CursorPosition> playerCursors = new ConcurrentHashMap();
+    public static final ConcurrentHashMap<UUID, Integer> playerColors = new ConcurrentHashMap<>();
+    public static final ConcurrentHashMap<UUID, CursorPosition> playerCursors = new ConcurrentHashMap<>();
     /** Film id -> open keyframe editor of each player (timeline avatar source). */
-    public static final ConcurrentHashMap<String, Map<UUID, ClipEditor>> clipEditors = new ConcurrentHashMap();
-    public static final ConcurrentHashMap<UUID, String> filmSelections = new ConcurrentHashMap();
-    public static final ConcurrentHashMap<String, Map<Integer, List<UUID>>> replaySelections = new ConcurrentHashMap();
+    public static final ConcurrentHashMap<String, Map<UUID, ClipEditor>> clipEditors = new ConcurrentHashMap<>();
+    public static final ConcurrentHashMap<UUID, String> filmSelections = new ConcurrentHashMap<>();
+    public static final ConcurrentHashMap<String, Map<Integer, List<UUID>>> replaySelections = new ConcurrentHashMap<>();
     /** Films whose remote structural change is being applied right now; guards re-entry. */
     private static final ConcurrentHashMap<String, Boolean> STRUCTURE_APPLYING = new ConcurrentHashMap<>();
-    public static final ConcurrentHashMap<String, Map<Integer, UUID>> replayFormLocks = new ConcurrentHashMap();
-    public static final ConcurrentHashMap<UUID, String> playersInFilmScreen = new ConcurrentHashMap();
+    public static final ConcurrentHashMap<String, Map<Integer, UUID>> replayFormLocks = new ConcurrentHashMap<>();
+    public static final ConcurrentHashMap<UUID, String> playersInFilmScreen = new ConcurrentHashMap<>();
     /** Film id -> branch this client currently holds for it (server-driven). */
     private static final ConcurrentHashMap<String, String> filmBranches = new ConcurrentHashMap<>();
     /**
@@ -176,8 +164,15 @@ public class TogetherClientNetwork {
     public static volatile long behaviorVersion = 0;
     /** Bumped every time panel data changes, so the panel knows when to rebuild. */
     public static volatile long behaviorDataStamp = 0;
-    /** 0 follows settings, 1 forces download review, 2 forces upload, 3 reviews a server hint. */
-    private static volatile int resyncMode = 0;
+    private enum AssetScan {
+        AUTOMATIC, SERVER_CHANGE, MANUAL_DOWNLOAD, MANUAL_UPLOAD;
+
+        boolean manual() {
+            return this == MANUAL_DOWNLOAD || this == MANUAL_UPLOAD;
+        }
+    }
+
+    private static volatile AssetScan resyncMode = AssetScan.AUTOMATIC;
 
     /* Commit colours are server-side now; these only smooth the trip there. */
     /** Last colour picked per commit, waiting for the picker to go quiet. */
@@ -187,74 +182,28 @@ public class TogetherClientNetwork {
     /** Legacy local colours already pushed once, so a graph refresh does not resend them. */
     private static final java.util.Set<String> migratedCommitColors = ConcurrentHashMap.newKeySet();
 
-    private static final ConcurrentHashMap<String, HashEntry> localHashCache = new ConcurrentHashMap();
-
-    private static final class HashEntry {
-        final long mtime;
-        final long size;
-        final String sha1;
-
-        HashEntry(long mtime, long size, String sha1) {
-            this.mtime = mtime;
-            this.size = size;
-            this.sha1 = sha1;
-        }
-    }
-
-    private static String sha1OfLocalFileCached(Path path) throws IOException {
-        ensureHashCacheLoaded();
-        long mtime = Files.getLastModifiedTime(path).toMillis();
-        long size = path.toFile().length();
-        HashEntry e = localHashCache.get(path.toString());
-        if (e != null && e.mtime == mtime && e.size == size) {
-            return e.sha1;
-        }
-        /* Single-flight: the inventory pass and the manifest diff may ask for the same file
-         * at the same time on join. Hashing it twice means reading it twice. */
-        synchronized (HASH_WALK_LOCK) {
-            HashEntry again = localHashCache.get(path.toString());
-            if (again != null && again.mtime == mtime && again.size == size) {
-                return again.sha1;
-            }
-            String sha1 = sha1OfLocalFile(path);
-            putHashCache(path.toString(), new HashEntry(mtime, size, sha1));
-            hashCacheDirty = true;
-            return sha1;
-        }
-    }
-
-    /** Hard cap so a long session with many temporary assets cannot grow the cache forever. */
-    private static void putHashCache(String key, HashEntry entry) {
-        if (localHashCache.size() >= 250_000 && !localHashCache.containsKey(key)) {
-            localHashCache.clear();
-        }
-
-        localHashCache.put(key, entry);
-    }
-
-    private static void cacheLocalSha1(Path path, String sha1) {
-        if (sha1 == null || sha1.isEmpty()) return;
-        try {
-            putHashCache(path.toString(), new HashEntry(Files.getLastModifiedTime(path).toMillis(), path.toFile().length(), sha1));
-            hashCacheDirty = true;
-        }
-        catch (Exception ignored) {}
-    }
-
     private static final ConcurrentHashMap<String, UploadAck> uploadAcks = new ConcurrentHashMap<>();
     private static final long UPLOAD_ACK_TIMEOUT_MS = 60_000L;
     private static final int UPLOAD_MAX_ATTEMPTS = 3;
-    private static final ConcurrentHashMap<Long, CompletableFuture<Boolean>> pendingReports = new ConcurrentHashMap<>();
-    private static final AtomicLong nextReportId = new AtomicLong(1L);
-    private static final long REPORT_ACK_TIMEOUT_MS = 20_000L;
 
-    private static final class UploadAck {
+    static final class UploadAck {
+        final UUID task = UUID.randomUUID();
+        final String digest;
+
+        UploadAck(String digest) {
+            this.digest = digest;
+        }
+
         final CountDownLatch latch = new CountDownLatch(1);
         volatile boolean done;
         volatile boolean ok;
         volatile String code = "";
 
-        void complete(boolean ok, String code) {
+        void receive(UUID receivedTask, String receivedDigest, boolean success, String reason) {
+            if (task.equals(receivedTask) && (!success || digest.equals(receivedDigest))) complete(success, reason);
+        }
+
+        synchronized void complete(boolean ok, String code) {
             if (done) return;
             this.ok = ok;
             this.code = code == null ? "" : code;
@@ -272,174 +221,12 @@ public class TogetherClientNetwork {
         }
     }
 
-    /* ---- Persisted hash cache -------------------------------------------------------
-     * Hashing every asset on join means reading the whole assets folder (gigabytes) at the
-     * exact moment the client is also downloading: the disk thrashes, the client stalls and
-     * the server times it out. Persisting {mtime,size -> sha1} turns that into a stat-only
-     * walk, both for the inventory delta and for the upload diff. The cache lives outside
-     * config/bbs/assets so it is never itself synced. */
-    private static final Object HASH_CACHE_LOCK = new Object();
-    private static final Object HASH_WALK_LOCK = new Object();
-    private static volatile boolean hashCacheLoaded = false;
-    private static volatile boolean hashCacheDirty = false;
-
-    private static File hashCacheFile() {
-        return new File(FabricLoader.getInstance().getConfigDir().toFile(), "bbs_together_hashcache.txt");
-    }
-
-    private static void ensureHashCacheLoaded() {
-        if (hashCacheLoaded) {
-            return;
-        }
-        synchronized (HASH_CACHE_LOCK) {
-            if (hashCacheLoaded) {
-                return;
-            }
-            hashCacheLoaded = true;
-            File file = hashCacheFile();
-            if (!file.isFile()) {
-                return;
-            }
-            try {
-                int loaded = 0;
-                for (String line : Files.readAllLines(file.toPath(), StandardCharsets.UTF_8)) {
-                    if (line.isEmpty() || line.charAt(0) == '#') {
-                        continue;
-                    }
-                    String[] parts = line.split("\t", 4);
-                    if (parts.length != 4) {
-                        continue;
-                    }
-                    localHashCache.put(parts[3], new HashEntry(Long.parseLong(parts[2]), Long.parseLong(parts[1]), parts[0]));
-                    if (++loaded > 200_000) {
-                        break;
-                    }
-                }
-            }
-            catch (Exception ignored) {}
-        }
-    }
-
-    /** Writes the cache when something changed. Cheap: one line per asset. */
-    private static void saveHashCache() {
-        if (!hashCacheDirty) {
-            return;
-        }
-        synchronized (HASH_CACHE_LOCK) {
-            if (!hashCacheDirty) {
-                return;
-            }
-            hashCacheDirty = false;
-            try {
-                StringBuilder builder = new StringBuilder(localHashCache.size() * 80);
-                builder.append("# bbs-together local sha1 cache: sha1\\tsize\\tmtime\\tabsolute path\n");
-                for (java.util.Map.Entry<String, HashEntry> entry : localHashCache.entrySet()) {
-                    HashEntry value = entry.getValue();
-                    builder.append(value.sha1).append('\t').append(value.size).append('\t').append(value.mtime).append('\t').append(entry.getKey()).append('\n');
-                }
-                File file = hashCacheFile();
-                File parent = file.getParentFile();
-                if (parent != null && !parent.isDirectory()) {
-                    parent.mkdirs();
-                }
-                Path temporary = new File(file.getPath() + ".tmp").toPath();
-                Files.write(temporary, builder.toString().getBytes(StandardCharsets.UTF_8));
-                Files.move(temporary, file.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            }
-            catch (Exception ignored) {}
-        }
-    }
-
-    /**
-     * Conflict arbitration slack for manifest mtimes, in millis. Copies whose edit times are
-     * closer than this are treated as "server wins" so two clients editing near-simultaneously
-     * converge deterministically on the server copy instead of ping-ponging uploads.
-     */
-    private static final long MTIME_TOLERANCE_MS = 3000L;
-
-    /* ---- Auto-sync flip-flop guard ----------------------------------------------------- */
-
-    /** A file whose auto-sync direction alternates between upload and download within this
-     * window is considered caught in a rewrite loop. */
-    private static final long AUTO_FLIP_WINDOW_MS = 120_000L;
-    /** How long a loop-caught file is excluded from auto sync (manual resync is not affected). */
-    private static final long AUTO_COOLDOWN_MS = 300_000L;
-    /** Alternations within the window before the cooldown kicks in. */
-    private static final int AUTO_FLIP_LIMIT = 2;
-
-    private static final Map<String, Character> autoLastDir = new ConcurrentHashMap();
-    private static final Map<String, Long> autoLastDirMs = new ConcurrentHashMap();
-    private static final Map<String, Integer> autoFlips = new ConcurrentHashMap();
-    private static final Map<String, Long> autoCooldown = new ConcurrentHashMap();
-
-    /**
-     * Flip-flop guard for auto sync. Some generators rewrite files inside a model folder
-     * on every client without anyone editing; each rewrite uploads, the other side
-     * downloads, its generator rewrites again — an endless upload/download loop. When a
-     * file's auto direction keeps alternating, cool it down and say which file it is.
-     *
-     * @param relPath the asset-relative path
-     * @param dir     the direction the diff is about to take ('U'pload or 'D'ownload)
-     * @param manual  false for automatic sync passes; manual resync is never throttled
-     * @return true when the file is currently cooled down and must be skipped
-     */
-    private static boolean together$isAutoFlip(String relPath, char dir, boolean manual) {
-        if (manual) {
-            autoCooldown.remove(relPath);
-            autoFlips.remove(relPath);
-            autoLastDir.put(relPath, dir);
-            autoLastDirMs.put(relPath, System.currentTimeMillis());
-            return false;
-        }
-
-        long now = System.currentTimeMillis();
-        Long cooldown = autoCooldown.get(relPath);
-
-        if (cooldown != null) {
-            if (cooldown.longValue() > now) {
-                return true;
-            }
-            autoCooldown.remove(relPath);
-            autoFlips.remove(relPath);
-        }
-
-        Character last = autoLastDir.get(relPath);
-        Long lastMs = autoLastDirMs.get(relPath);
-
-        if (last != null && last.charValue() != dir && lastMs != null && now - lastMs.longValue() < AUTO_FLIP_WINDOW_MS) {
-            int flips = autoFlips.merge(relPath, 1, Integer::sum);
-
-            if (flips >= AUTO_FLIP_LIMIT) {
-                autoCooldown.put(relPath, now + AUTO_COOLDOWN_MS);
-                autoFlips.remove(relPath);
-                LOGGER.warn("[BBSTogether] Auto sync of \"" + relPath + "\" paused for 5 minutes — it keeps"
-                    + " flip-flopping between upload and download (something is rewriting this file without you editing it)");
-                return true;
-            }
-        } else if (last == null || last.charValue() == dir) {
-            autoFlips.remove(relPath);
-        }
-
-        autoLastDir.put(relPath, dir);
-        autoLastDirMs.put(relPath, now);
-
-        return false;
-    }
-
     private static final long CURSOR_SEND_INTERVAL_MS = 50L;
     private static volatile long lastCursorSentMs = 0L;
-    /** Latest cursor update skipped by the throttle; flushed on the next render tick. */
-    private static volatile Object[] pendingCursor = null;
+    private static volatile PendingCursor pendingCursor;
 
-    private static volatile long lastFilmInventoryAttempt = 0L;
-    /** Collapses pending auto-sync re-checks into a single scheduled one. */
-    private static final AtomicBoolean autoSyncScheduled = new AtomicBoolean(false);
-    private static volatile long lastAutoSyncMs = 0L;
-    private static final ScheduledExecutorService AUTO_SYNC_SCHEDULER = Executors.newSingleThreadScheduledExecutor(r -> {
-        Thread t = new Thread(r, "BBSTogether-AutoSync");
-        t.setDaemon(true);
-        return t;
-    });
+    private record PendingCursor(String filmId, int editorType, float tick, float row,
+                                 List<Integer> selectedIndices, int playheadTick) {}
 
     /**
      * Decode a crusher-framed payload (the server sends these state channels through the
@@ -477,12 +264,14 @@ public class TogetherClientNetwork {
         TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_REPLAY_FORM_LOCKS, (client, handler, buf, resp) -> TogetherClientNetwork.registerChunked(buf, b -> TogetherClientNetwork.handleReplayFormLocksPacket(client, b)));
         TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_TOGGLE_RECORDING, (client, handler, buf, resp) -> TogetherClientNetwork.handleToggleRecordingPacket(client, buf));
         TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_ASSET_MANIFEST, (client, handler, buf, resp) -> TogetherClientNetwork.handleAssetManifestPacket(client, buf));
-        TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_ASSETS_CHANGED, (client, handler, buf, resp) -> TogetherClientNetwork.handleAssetsChangedPacket(client, buf));
+        TogetherClientNetworking.register(TogetherServerNetwork.CLIENT_ASSETS_CHANGED, (client, handler, buf, resp) -> {
+            TogetherClientConsent.Session session = TogetherClientConsent.session();
+            if (session != null) client.execute(() -> checkAssetChanges(session));
+        });
         TogetherClientNetworking.register(TogetherServerNetwork.CLIENT_ASSET_FILE, (client, handler, buf, resp) -> AssetTransferClient.receive(buf));
         TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_ASSET_UPLOAD_ACK, (client, handler, buf, resp) -> TogetherClientNetwork.crusher.receive(buf, (bytes, packetByteBuf) -> TogetherClientNetwork.handleAssetUploadAck(packetByteBuf)));
-        TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_ASSET_INVENTORY_ACK, (client, handler, buf, resp) -> TogetherClientNetwork.crusher.receive(buf, (bytes, packetByteBuf) -> TogetherClientNetwork.handleInventoryAck(packetByteBuf)));
         TogetherClientNetworking.register(TogetherServerNetwork.CLIENT_ASSET_REJECTED, (client, handler, buf, resp) -> AssetTransferClient.rejected(buf));
-        TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_ASSET_HINT, (client, handler, buf, resp) -> TogetherClientNetwork.handleAssetHintPacket(client, buf));
+
         TogetherClientNetworking.register((Identifier)TogetherServerNetwork.CLIENT_FILM_SCREENS, (client, handler, buf, resp) -> TogetherClientNetwork.registerChunked(buf, b -> TogetherClientNetwork.handleFilmScreensPacket(client, b)));
         TogetherClientNetworking.register(TogetherServerNetwork.CLIENT_FILM_BRANCH, (client, handler, buf, resp) -> {
             var session = TogetherClientConsent.session();
@@ -704,11 +493,7 @@ public class TogetherClientNetwork {
         FilmTransferClient.reset();
         AssetTransferClient.reset();
         TransferConsentUi.clear();
-        resyncMode = 0;
-        autoLastDir.clear();
-        autoLastDirMs.clear();
-        autoFlips.clear();
-        autoCooldown.clear();
+        resyncMode = AssetScan.AUTOMATIC;
         serverAssetMaxMb = -1;
         crusher.reset();
         TogetherEditSyncQueue.clear();
@@ -752,25 +537,15 @@ public class TogetherClientNetwork {
         pendingCommitColors.clear();
         pendingCommitColorAt = 0L;
         migratedCommitColors.clear();
-        synchronized (lastReportedSha1) {
-            lastReportedSha1.clear();
-        }
-        /* Fail every waiter so upload/report threads blocked on an ack from the old session
-         * unblock instead of hanging for the full timeout after a disconnect. */
+        // Release upload workers on disconnect.
         for (UploadAck pending : uploadAcks.values()) {
             pending.complete(false, "disconnected");
         }
         uploadAcks.clear();
-        pendingReports.values().forEach(pending -> pending.complete(false));
-        pendingReports.clear();
-        lastFilmInventoryAttempt = 0L;
-        TogetherClientNetwork.saveHashCache();
         mchorse.bbs_together.sync.SelfWriteGuard.reset();
         uploadBudgetKbps = -1;
         UPLOAD_BUDGET.reset();
         pendingCursor = null;
-        autoSyncScheduled.set(false);
-        lastAutoSyncMs = 0L;
         mchorse.bbs_together.bbsop.BbsOpClientState.reset();
         AssetLockClient.reset();
         CoopClient.reset();
@@ -814,7 +589,6 @@ public class TogetherClientNetwork {
         if (client.isIntegratedServerRunning()) return;
         sendSyncPref();
         sendManifestVersionQuery();
-        sendFilmInventory();
         purgeStaleTransferTemps();
         AssetAutoSyncWatcher.ensureStarted();
     }
@@ -1222,18 +996,27 @@ public class TogetherClientNetwork {
             long version = header.readLong();
             client.execute(() -> {
                 if (!session.active()) return;
-                int mode = resyncMode;
-                resyncMode = 0;
-                boolean download = mode == 1 || mode == 3 || (mode == 0 && (Boolean) TogetherSettings.assetSyncDownload.get());
-                boolean upload = mode == 2 || (mode == 0 && (Boolean) TogetherSettings.assetSyncUpload.get());
+                AssetScan mode = resyncMode;
+                resyncMode = AssetScan.AUTOMATIC;
+                boolean download = mode == AssetScan.MANUAL_DOWNLOAD
+                    || (mode != AssetScan.MANUAL_UPLOAD && TogetherSettings.assetSyncDownload.get());
+                boolean upload = mode == AssetScan.MANUAL_UPLOAD
+                    || (mode == AssetScan.AUTOMATIC && TogetherSettings.assetSyncUpload.get());
                 AssetTransferClient.scan(() -> {
                     if (!session.active()) return;
                     try {
                         Map<String, AssetDownloadEntry> entries = new java.util.TreeMap<>();
+                        Map<String, String> removed = new java.util.HashMap<>();
                         if (!unchanged) {
                             BaseType data = DataStorageUtils.readFromBytes(bytes);
                             if (data == null || !data.isMap()) return;
                             MapType advertised = data.asMap();
+                            MapType deleted = advertised.getMap(AssetHistory.REMOVED);
+                            for (String path : deleted.keys()) {
+                                if (AssetPaths.isPublishable(path) && AssetDownloadEntry.validDigest(deleted.getString(path))) {
+                                    removed.put(path, deleted.getString(path));
+                                }
+                            }
                             for (String path : advertised.keys()) {
                                 if (!AssetPaths.isPublishable(path)) continue;
                                 AssetDownloadEntry entry = AssetDownloadEntry.decode(advertised.getString(path));
@@ -1242,12 +1025,12 @@ public class TogetherClientNetwork {
                         }
                         client.execute(() -> {
                             if (!session.active()) return;
-                            AssetTransferClient.Manifest manifest = AssetTransferClient.install(session, version, entries, unchanged);
+                            AssetTransferClient.Manifest manifest = AssetTransferClient.install(session, version, entries, removed, unchanged);
                             if (manifest == null) {
                                 sendManifestVersionQuery();
                                 return;
                             }
-                            if (download || upload) AssetTransferClient.scan(() -> scanAssets(client, manifest, download, upload, mode == 1 || mode == 2));
+                            if (download || upload) AssetTransferClient.scan(() -> scanAssets(client, manifest, download, upload, mode.manual()));
                         });
                     }
                     catch (Exception e) {
@@ -1266,224 +1049,221 @@ public class TogetherClientNetwork {
         Map<String, AssetDownloadEntry> entries = manifest.entries();
         long maxBytes = clientMaxAssetBytes();
         List<AssetTransferClient.Change> changes = new ArrayList<>();
-        Map<String, Long> modelSizes = new HashMap<>();
+        var advertisedModels = ModelPathUtils.definitionRoots(entries.keySet());
         Map<String, Long> oversized = new HashMap<>();
-        java.util.Set<String> staleCategories = java.util.Set.of();
-        if (download && !entries.isEmpty() && manifest.previousCategoryCount() > 0) {
-            staleCategories = mchorse.bbs_together.sync.FormCategorySync.stalePaths(manifest.previousCategoryCount(),
-                mchorse.bbs_together.sync.FormCategorySync.countServerCategories(entries.keySet()),
-                entries.values().stream().map(AssetDownloadEntry::sha1).toList());
-        }
+        Map<String, Long> modelBytes = new HashMap<>();
+        var incomplete = new HashSet<String>();
+        List<AssetUploadReview.Candidate> uploads = new ArrayList<>();
+        TogetherClientConsent.Session session = manifest.session();
+        long scanTime = System.currentTimeMillis();
         for (var advertised : entries.entrySet()) {
             if (!manifest.active()) return;
             String path = advertised.getKey();
             AssetDownloadEntry entry = advertised.getValue();
-            String model = ModelPathUtils.extractModelId(path);
-            if (model != null) modelSizes.merge(model, entry.size(), (a, b) -> Long.MAX_VALUE - a < b ? Long.MAX_VALUE : a + b);
-            if (entry.size() > maxBytes) oversized.put(path, entry.size());
-            if (!download) continue;
+            if (download) {
+                String model = ModelPathUtils.extractModelId(path, advertisedModels::contains);
+                if (model != null) modelBytes.merge(model, entry.size(), Long::sum);
+            }
+            if (entry.size() > maxBytes) {
+                oversized.put(path, entry.size());
+                continue;
+            }
             Path target = AssetPaths.resolveSafe(root, path);
-            if (target == null) continue;
+            if (target == null) {
+                incomplete.add(AssetBundle.root(path));
+                continue;
+            }
             try {
-                boolean exists = Files.exists(target, LinkOption.NOFOLLOW_LINKS);
-                if (entry.size() > maxBytes) {
-                    if (!exists && (!path.startsWith("models/") || path.endsWith("/config.json"))) {
-                        changes.add(new AssetTransferClient.Change(path, target, null, entry, AssetTransferClient.Operation.PLACEHOLDER));
-                    }
+                if (!download && (!upload || !AssetUploadReview.allowed(path))) continue;
+                AssetTransferClient.LocalFile local = AssetTransferClient.LocalFile.read(target);
+                if (local != null && local.sha256().equals(entry.sha256())) {
+                    if (manifest.active()) session.sharedDigests.put(path, local.sha256());
                     continue;
                 }
-                if (exists && (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)
-                    || (entry.modified() > 0L && Files.getLastModifiedTime(target).toMillis() > entry.modified() + MTIME_TOLERANCE_MS))) continue;
-                if (exists && Files.size(target) == entry.size() && entry.sha1().equalsIgnoreCase(sha1OfLocalFileCached(target))) continue;
-                if (exists && together$isAutoFlip(path, 'D', manual)) continue;
-                AssetTransferClient.LocalFile local = AssetTransferClient.LocalFile.read(target);
-                if (local != null && (entry.sha256().equals(local.sha256())
-                    || (entry.modified() > 0L && local.modified().toMillis() > entry.modified() + MTIME_TOLERANCE_MS))) continue;
+                // Only a shared digest identifies the side that changed.
+                boolean localEdit = local != null && entry.sha256().equals(session.sharedDigests.get(path));
+                if (upload && local != null && local.size() <= maxBytes && (manual || localEdit)
+                    && AssetUploadReview.canOffer(path, local, manual)
+                    && session.syncGuard.allow(path, AssetSyncTracker.Dir.UPLOAD, manual, scanTime)) {
+                    uploads.add(new AssetUploadReview.Candidate(path, local, manual));
+                    continue;
+                }
+                if (!download || (localEdit && !manual)) continue;
+                if (local != null && !session.syncGuard.allow(path, AssetSyncTracker.Dir.DOWNLOAD, manual, scanTime)) continue;
                 changes.add(new AssetTransferClient.Change(path, target, local, entry,
                     local == null ? AssetTransferClient.Operation.CREATE : AssetTransferClient.Operation.REPLACE));
             }
             catch (IOException e) {
+                incomplete.add(AssetBundle.root(path));
                 LOGGER.debug("Could not compare local asset {}", path, e);
             }
         }
-        for (String path : staleCategories) {
+        if (download) for (String path : manifest.removed().keySet()) {
+            if (entries.containsKey(path)) continue;
             if (!manifest.active()) return;
             Path target = AssetPaths.resolveSafe(root, path);
             if (target == null) continue;
             try {
                 AssetTransferClient.LocalFile local = AssetTransferClient.LocalFile.read(target);
-                if (local != null) changes.add(new AssetTransferClient.Change(path, target, local, null, AssetTransferClient.Operation.DELETE));
+                if (local != null && local.sha256().equals(manifest.removed().get(path))) {
+                    changes.add(new AssetTransferClient.Change(path, target, local, null, AssetTransferClient.Operation.DELETE));
+                }
             }
             catch (IOException e) {
-                LOGGER.debug("Could not review stale category {}", path, e);
+                incomplete.add(AssetBundle.root(path));
+                LOGGER.debug("Could not review removed asset {}", path, e);
             }
         }
-        List<String> uploads = upload ? findAssetUploads(manifest, root, staleCategories, maxBytes, manual) : List.of();
+        // Never install a partial model or a partial category reorder.
+        for (String path : oversized.keySet()) incomplete.add(AssetBundle.root(path));
+        incomplete.remove("");
+        changes.removeIf(change -> incomplete.contains(AssetBundle.root(change.path())));
+        if (upload) AssetUploadReview.findNew(manifest, root, maxBytes, manual, uploads, incomplete);
+        incomplete.remove("");
+        uploads.removeIf(item -> incomplete.contains(AssetBundle.root(item.path())));
         changes.sort(java.util.Comparator.comparing(AssetTransferClient.Change::path));
+        Map<String, Long> reviewedModels = new LinkedHashMap<>();
+        for (var change : changes) {
+            String model = ModelPathUtils.extractModelId(change.path(), advertisedModels::contains);
+            if (model != null && modelBytes.containsKey(model)) reviewedModels.put(model, modelBytes.get(model));
+        }
         client.execute(() -> {
             if (!manifest.active()) return;
             tooLargeModels.clear();
-            modelSizes.forEach((model, bytes) -> { if (bytes > maxBytes) tooLargeModels.add(model); });
+            for (String path : oversized.keySet()) {
+                String model = ModelPathUtils.extractModelId(path, advertisedModels::contains);
+                if (model != null) tooLargeModels.add(model);
+            }
             mchorse.bbs_together.sync.OversizedAssets.clear();
             oversized.forEach(mchorse.bbs_together.sync.OversizedAssets::mark);
+            if (!oversized.isEmpty() && client.player != null) {
+                client.player.sendMessage(net.minecraft.text.Text.translatable(
+                    "bbs_together.consent.asset_limit", maxBytes / (1024L * 1024L), oversized.size()), false);
+            }
             localOnlyModels.clear();
             if (!entries.isEmpty()) {
                 File[] models = new File(root, "models").listFiles(File::isDirectory);
                 if (models != null) for (File model : models) {
-                    if (!modelSizes.containsKey(model.getName())) localOnlyModels.add(model.getName());
+                    if (!advertisedModels.contains(model.getName())) localOnlyModels.add(model.getName());
                 }
             }
-            if (download) AssetTransferClient.review(manifest, changes, manual);
-            if (!uploads.isEmpty()) uploadAssets(manifest, root, uploads, maxBytes);
-            else AssetSyncTracker.abortIfEmpty();
-            sendAssetInventory();
+            if (download) AssetTransferClient.review(manifest, changes, reviewedModels, manual);
+            if (upload) AssetUploadReview.offer(manifest, root, uploads);
+            AssetSyncTracker.abortIfEmpty();
         });
     }
 
-    private static List<String> findAssetUploads(AssetTransferClient.Manifest manifest, File root,
-                                                  java.util.Set<String> staleCategories, long maxBytes, boolean manual) {
-        if (!root.isDirectory()) return List.of();
-        List<String> selected = new ArrayList<>();
-        try (var paths = Files.walk(root.toPath())) {
-            var files = paths.filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)).iterator();
-            while (manifest.active() && files.hasNext()) {
-                Path local = files.next();
-                String path = root.toPath().relativize(local).toString().replace(File.separatorChar, '/');
-                if (staleCategories.contains(path) || !AssetPaths.isPublishable(path) || !AssetLockClient.canEditModelPath(path)
-                    || AssetPaths.resolveExistingFile(root, path) == null) continue;
-                AssetDownloadEntry server = manifest.entries().get(path);
-                if (server != null && (server.size() > maxBytes || server.sha1().equalsIgnoreCase(sha1OfLocalFileCached(local))
-                    || (server.modified() > 0L && Files.getLastModifiedTime(local).toMillis() <= server.modified() + MTIME_TOLERANCE_MS)
-                    || together$isAutoFlip(path, 'U', manual))) continue;
-                selected.add(path);
-            }
-        }
-        catch (Exception e) {
-            LOGGER.warn("[BBS Assets] Could not scan local assets for upload", e);
-        }
-        return selected;
-    }
+    private static final ExecutorService UPLOAD_WORKER = Executors.newSingleThreadExecutor(r -> {
+        Thread worker = new Thread(r, "BBSTogether-AssetUpload");
+        worker.setDaemon(true);
+        return worker;
+    });
 
-    private static void uploadAssets(AssetTransferClient.Manifest manifest, File root, List<String> paths, long maxBytes) {
+    static void uploadAssets(AssetTransferClient.Manifest manifest, File root, String folder, List<AssetUploadReview.Candidate> items) {
         TogetherClientConsent.Session session = manifest.session();
-        assetUploadTotal = paths.size();
-        assetUploadDone = 0;
-        assetUploadErrors = 0;
-        assetUploadFinishedAt = 0L;
-        Thread thread = new Thread(() -> {
-            for (String path : paths) {
-                if (!session.active()) break;
-                File file = AssetPaths.resolveExistingFile(root, path);
-                if (file == null || file.length() == 0L || file.length() > maxBytes) continue;
-                synchronized (session) {
-                    if (!session.active()) break;
-                    if (!AssetTransferClient.unchangedForUpload(manifest, path)) continue;
-                    AssetSyncTracker.pending(path, AssetSyncTracker.Dir.UPLOAD);
-                }
+        if (!session.uploadingFolders.add(folder)) return;
+        UPLOAD_WORKER.execute(() -> {
+            if (!session.active()) return;
+            assetUploadTotal = items.size();
+            assetUploadDone = assetUploadErrors = 0;
+            assetUploadFinishedAt = 0L;
+            String group = AssetBundle.root(items.get(0).path());
+            UUID bundleId = UUID.randomUUID();
+            String version = AssetBundle.version(group, manifest.entries());
+            for (int index = 0; index < items.size(); index++) {
+                AssetUploadReview.Candidate item = items.get(index);
+                if (!session.active()) return;
+                String path = item.path();
                 try {
+                    File file = AssetPaths.resolveExistingFile(root, path);
+                    if (file == null || !root.equals(BBSMod.getAssetsFolder())
+                        || !AssetTransferClient.unchangedForUpload(manifest, path)
+                        || !item.local().equals(AssetTransferClient.LocalFile.read(file.toPath()))) {
+                        throw new UploadRejectedException("local_change", "Asset changed after review");
+                    }
+                    AssetSyncTracker.pending(path, AssetSyncTracker.Dir.UPLOAD);
                     AssetDownloadEntry base = manifest.entries().get(path);
-                    sendAssetUploadWithRetry(session, file, path, base == null ? 0L : base.modified());
-                }
-                catch (Exception e) {
-                    synchronized (session) {
-                        if (!session.active()) break;
-                        assetUploadErrors++;
-                        AssetSyncTracker.error(path);
+                    var header = group.isEmpty() ? null : new AssetBundle.Header(bundleId, index, items.size(), version);
+                    sendAssetUploadWithRetry(session, file, item, base == null ? "" : base.sha256(), header);
+                    if (header != null && header.last() && session.active()) {
+                        for (var member : items) {
+                            AssetSyncTracker.done(member.path());
+                            session.sharedDigests.put(member.path(), member.local().sha256());
+                        }
+                        assetUploadDone = items.size();
+                    }
+                } catch (Exception failure) {
+                    if (!session.active()) return;
+                    assetUploadErrors++;
+                    AssetSyncTracker.error(path);
+                    LOGGER.warn("Asset upload failed for {}: {}", path, failure.getMessage());
+                    if (failure instanceof UploadRejectedException rejection && assetUploadErrors == 1) {
+                        MinecraftClient client = MinecraftClient.getInstance();
+                        client.execute(() -> {
+                            if (!session.active() || client.player == null) return;
+                            String key = switch (rejection.code) {
+                                case "stale_base", "local_change", "deleted" -> "refresh";
+                                case "busy" -> "busy";
+                                default -> "rejected";
+                            };
+                            client.player.sendMessage(net.minecraft.text.Text.translatable("bbs_together.sync.upload." + key, path), false);
+                        });
+                    }
+                    if (!group.isEmpty()) {
+                        for (var member : items) AssetSyncTracker.error(member.path());
+                        assetUploadDone = assetUploadErrors = items.size();
+                        break;
                     }
                 }
-            }
-            MinecraftClient.getInstance().execute(() -> {
                 if (!session.active()) return;
-                AssetSyncTracker.abortIfEmpty();
-                sendAssetInventory();
-            });
-        }, "BBSTogether-AssetUpload");
-        thread.setDaemon(true);
-        thread.start();
-    }
-
-    private static boolean autoSyncEnabled() {
-        try {
-            return TogetherSettings.assetAutoSync != null && ((Boolean)TogetherSettings.assetAutoSync.get()).booleanValue();
-        }
-        catch (Exception e) {
-            return false;
-        }
-    }
-
-    private static long autoSyncCooldownMs() {
-        try {
-            return Math.max(5L, ((Number)TogetherSettings.assetAutoSyncCooldownSec.get()).longValue()) * 1000L;
-        }
-        catch (Exception e) {
-            return 20000L;
-        }
-    }
-
-    private static void handleAssetsChangedPacket(MinecraftClient client, PacketByteBuf buf) {
-        TogetherClientConsent.Session session = TogetherClientConsent.session();
-        if (session != null) client.execute(() -> {
-            if (session.active()) triggerAutoSync("server assets changed");
-        });
-    }
-
-    /** Called by the local assets watcher after edits went quiet. */
-    public static void onLocalAssetsChanged() {
-        if (!isBBSTogetherOnServer) {
-            return;
-        }
-        /* Local changes can only ever result in an upload; don't wake the machinery
-         * when uploading is turned off. */
-        try {
-            if (!((Boolean)TogetherSettings.assetSyncUpload.get()).booleanValue()) {
-                return;
+                if (group.isEmpty()) assetUploadDone++;
             }
-        }
-        catch (Exception e) {
-            return;
-        }
-        TogetherClientConsent.Session session = TogetherClientConsent.session();
-        if (session != null) MinecraftClient.getInstance().execute(() -> {
-            if (session.active()) triggerAutoSync("local assets changed");
+            assetUploadFinishedAt = System.currentTimeMillis();
+            MinecraftClient.getInstance().execute(() -> {
+                session.uploadingFolders.remove(folder);
+                if (!session.active() || !session.uploadingFolders.isEmpty()) return;
+                AssetSyncTracker.abortIfEmpty();
+                refreshRemoteAssets();
+            });
         });
     }
 
-    /**
-     * Re-diff the manifest without touching resyncMode (mode 0 follows the download/upload
-     * settings, which is exactly the auto semantics). Rate limited by the cooldown setting;
-     * triggers landing inside the cooldown are collapsed into one deferred re-check.
-     */
-    private static void triggerAutoSync(String reason) {
-        if (!isBBSTogetherOnServer || !autoSyncEnabled()) {
-            return;
-        }
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.isIntegratedServerRunning()) {
-            return;
-        }
-        long now = System.currentTimeMillis();
-        long since = now - lastAutoSyncMs;
-        if (since < autoSyncCooldownMs()) {
-            scheduleAutoSync(autoSyncCooldownMs() - since + 250L, reason);
-            return;
-        }
-        lastAutoSyncMs = now;
-        LOGGER.debug("[BBS Assets] Auto sync triggered ({})", reason);
+    static void checkAssetChanges(TogetherClientConsent.Session session) {
+        if (!session.active() || !TogetherSettings.assetSyncDownload.get()
+            || MinecraftClient.getInstance().isIntegratedServerRunning()) return;
+        refreshRemoteAssets();
+    }
+
+    /** Refreshing a receipt must not start another upload of the same files. */
+    private static void refreshRemoteAssets() {
+        if (!resyncMode.manual()) resyncMode = AssetScan.SERVER_CHANGE;
         sendManifestVersionQuery();
     }
 
-    private static void scheduleAutoSync(long delayMs, String reason) {
+    public static void onLocalAssetsChanged() {
         TogetherClientConsent.Session session = TogetherClientConsent.session();
-        if (session == null || !autoSyncScheduled.compareAndSet(false, true)) {
+        if (session != null) MinecraftClient.getInstance().execute(() -> triggerAutoSync(session));
+    }
+
+    /** Coalesce local changes and recheck the connection and preferences after the cooldown. */
+    private static void triggerAutoSync(TogetherClientConsent.Session session) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (!session.active() || session.autoSyncScheduled || client.isIntegratedServerRunning()
+            || !TogetherSettings.assetAutoSync.get() || !TogetherSettings.assetSyncUpload.get()) return;
+
+        long now = System.currentTimeMillis();
+        long cooldown = TimeUnit.SECONDS.toMillis(TogetherSettings.assetAutoSyncCooldownSec.get());
+        long remaining = session.lastAutoSyncMs + cooldown - now;
+        if (remaining > 0L) {
+            session.autoSyncScheduled = true;
+            CompletableFuture.delayedExecutor(remaining + 250L, TimeUnit.MILLISECONDS, client).execute(() -> {
+                session.autoSyncScheduled = false;
+                triggerAutoSync(session);
+            });
             return;
         }
-        AUTO_SYNC_SCHEDULER.schedule(() -> {
-            MinecraftClient.getInstance().execute(() -> {
-                if (!session.active()) return;
-                autoSyncScheduled.set(false);
-                triggerAutoSync(reason);
-            });
-        }, Math.max(250L, delayMs), TimeUnit.MILLISECONDS);
+        session.lastAutoSyncMs = now;
+        sendManifestVersionQuery();
     }
 
     /** Off-loads film deserialization from the netty thread: a whole-film parse on the network
@@ -1497,17 +1277,6 @@ public class TogetherClientNetwork {
             return thread;
         },
         new ThreadPoolExecutor.DiscardPolicy());
-
-    private static void handleAssetHintPacket(MinecraftClient client, PacketByteBuf buf) {
-        TogetherClientConsent.Session session = TogetherClientConsent.session();
-        if (session == null) return;
-        crusher.receive(buf, (bytes, header) -> client.execute(() -> {
-            if (!session.active() || client.isIntegratedServerRunning() || !(Boolean) TogetherSettings.assetSyncReceive.get()
-                || !(Boolean) TogetherSettings.assetSyncDownload.get()) return;
-            if (resyncMode == 0) resyncMode = 3;
-            sendManifestVersionQuery();
-        }));
-    }
 
     static void assetDownloadStarted(int count) {
         assetDownloadTotal = count;
@@ -1529,23 +1298,34 @@ public class TogetherClientNetwork {
         }
         if (++assetDownloadDone >= assetDownloadTotal && assetDownloadTotal > 0) {
             assetDownloadFinishedAt = System.currentTimeMillis();
-            sendAssetInventory();
         }
     }
 
-    static void assetFileWritten(String path, Path target, String sha1) {
+    static void assetFileWritten(String path, Path target, String digest) {
         mchorse.bbs_together.sync.SelfWriteGuard.record(target);
         if (path.startsWith(mchorse.bbs_together.sync.FormCategorySync.FOLDER + "/")) {
             mchorse.bbs_together.sync.FormCategorySync.requestReload();
         }
-        if (sha1 != null) cacheLocalSha1(target, sha1);
-        else if (!Files.exists(target)) BBSResources.markAssetsChanged();
-    }
-
-    private static String sha1OfLocalFile(Path path) throws IOException {
-        String hash = FileHashes.sha1(path);
-        if (hash == null) throw new IOException("Could not hash " + path);
-        return hash;
+        TogetherClientConsent.Session session = TogetherClientConsent.session();
+        if (session != null) {
+            if (digest != null) session.sharedDigests.put(path, digest);
+            else session.sharedDigests.remove(path);
+        }
+        if (path.startsWith("particles/") && path.endsWith(".json")) {
+            String id = path.substring("particles/".length(), path.length() - ".json".length());
+            MinecraftClient.getInstance().execute(() -> {
+                var particles = BBSModClient.getParticles();
+                if (particles == null) return;
+                try {
+                    particles.getClass().getMethod("invalidate", String.class).invoke(particles, id);
+                } catch (NoSuchMethodException ignored) {
+                    // Earlier 2.7 builds load each scheme directly from disk.
+                } catch (ReflectiveOperationException e) {
+                    LOGGER.warn("Failed to refresh particle scheme {}", id, e);
+                }
+            });
+        }
+        if (digest == null) BBSResources.markAssetsChanged();
     }
 
     public static void sendPlayerColor(int color) {
@@ -1568,16 +1348,15 @@ public class TogetherClientNetwork {
         if (MinecraftClient.getInstance().player == null) {
             return;
         }
-        /* A3: throttle cursor spam to ~20 Hz. "Leave" packets (editorType < 0) always go
-         * through so a departing editor's ghost is removed immediately. */
         long now = System.currentTimeMillis();
+        int selCount = Math.min(selectedIndices.size(), 512);
+        // Send departures immediately. Keep only the latest selection between updates.
         if (editorType >= 0 && now - lastCursorSentMs < CURSOR_SEND_INTERVAL_MS) {
-            pendingCursor = new Object[]{filmId, editorType, tick, row, selectedIndices, playheadTick};
+            pendingCursor = new PendingCursor(filmId, editorType, tick, row,
+                List.copyOf(selectedIndices.subList(0, selCount)), playheadTick);
             return;
         }
-        lastCursorSentMs = now;
         pendingCursor = null;
-        int selCount = Math.min(selectedIndices.size(), 512);
         PacketByteBuf buf = PacketByteBufs.create();
         buf.writeString(filmId);
         buf.writeInt(editorType);
@@ -1585,10 +1364,11 @@ public class TogetherClientNetwork {
         buf.writeFloat(row);
         buf.writeInt(selCount);
         for (int i = 0; i < selCount; ++i) {
-            buf.writeInt(selectedIndices.get(i).intValue());
+            buf.writeInt(selectedIndices.get(i));
         }
         buf.writeInt(playheadTick);
-        TogetherClientNetworking.send((Identifier)TogetherServerNetwork.SERVER_CURSOR_POSITION, (PacketByteBuf)buf);
+        TogetherClientNetworking.send(TogetherServerNetwork.SERVER_CURSOR_POSITION, buf);
+        lastCursorSentMs = now;
     }
 
     /** Tells the server which clip's keyframe editor this player has open (negative to clear),
@@ -1632,23 +1412,18 @@ public class TogetherClientNetwork {
         TogetherClientNetworking.send((Identifier)TogetherServerNetwork.SERVER_CLIP_EDITOR_FOCUS, (PacketByteBuf)buf);
     }
 
-    /** Send the latest throttled cursor state, called once per render tick so the final
-     * cursor position/selection before a pause still lands. */
     public static void flushPendingCursor() {
-        Object[] pending = pendingCursor;
-        if (pending == null) {
-            return;
-        }
-        long now = System.currentTimeMillis();
-        if (now - lastCursorSentMs < CURSOR_SEND_INTERVAL_MS) {
+        PendingCursor pending = pendingCursor;
+        if (pending == null || System.currentTimeMillis() - lastCursorSentMs < CURSOR_SEND_INTERVAL_MS) {
             return;
         }
         pendingCursor = null;
-        lastCursorSentMs = now;
         try {
-            TogetherClientNetwork.sendCursorPosition((String)pending[0], (Integer)pending[1], (Float)pending[2], (Float)pending[3], (List)pending[4], (Integer)pending[5]);
+            sendCursorPosition(pending.filmId(), pending.editorType(), pending.tick(), pending.row(),
+                pending.selectedIndices(), pending.playheadTick());
+        } catch (Exception e) {
+            LOGGER.debug("Could not send pending cursor position", e);
         }
-        catch (Exception ignored) {}
     }
 
     public static void sendFilmSelection(String filmId) {
@@ -1711,38 +1486,11 @@ public class TogetherClientNetwork {
         TogetherClientNetworking.send((Identifier)TogetherServerNetwork.SERVER_REPLAY_FORM_LOCK, (PacketByteBuf)buf);
     }
 
-    /** The one asset size ceiling shared by both directions: a file above it is neither
-     * downloaded nor uploaded. The server still advertises such files (so the client can show
-     * them as "too large" instead of hiding them), but no bytes ever travel for them. 0 means
-     * "no ceiling". */
-    private static long clientMaxAssetBytes() {
-        int mb = serverAssetMaxMb >= 0 ? serverAssetMaxMb : TogetherSettings.getAssetSyncMaxMb();
-        if (mb <= 0) {
-            return Long.MAX_VALUE;
-        }
-        if (mb > 2048) mb = 2048;
-        return (long) mb * 1024L * 1024L;
-    }
-
-    /** 1x1 transparent PNG: a stub image that still decodes, so the texture browser lists it
-     * (and labels it) instead of failing to load a zero-byte file. */
-    private static final byte[] PLACEHOLDER_PNG = Base64.getDecoder().decode(
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=");
-
-    /**
-     * Creates a stub for an over-size asset so the entry keeps existing on disk.
-     *
-     * <p>No bytes are transferred for such a file (that is what the limit is for), but a missing
-     * file is also missing from every picker: the user just sees a hole and cannot tell "not
-     * synced yet" from "too big to sync at all". A stub with the right name and extension lets
-     * BBS list the entry, while {@code OversizedAssets} makes the UI paint it dimmed with
-     * {@code File too large 路 700 MB}. An existing real file is never touched.</p>
-     */
-    static void writeOversizedPlaceholder(Path target) throws IOException {
-        Files.createDirectories(target.getParent());
-        String name = target.getFileName().toString().toLowerCase(Locale.ROOT);
-        byte[] content = name.endsWith(".json") ? new byte[]{ '{', '}' } : (name.endsWith(".png") ? PLACEHOLDER_PNG : new byte[0]);
-        Files.write(target, content, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+    static long clientMaxAssetBytes() {
+        int local = TogetherSettings.getAssetSyncMaxMb();
+        int limit = local > 0 ? Math.min(2048, local) : 2048;
+        if (serverAssetMaxMb > 0) limit = Math.min(limit, serverAssetMaxMb);
+        return (long) limit * 1024L * 1024L;
     }
 
     /** Keep background uploads and editor packets from interleaving on the shared crusher. */
@@ -1772,9 +1520,7 @@ public class TogetherClientNetwork {
         try {
             payload = film == null ? new byte[0] : DataStorageUtils.writeToBytes(film.toData());
         } catch (Exception e) {
-            /* Never lose the accept just because the snapshot could not be serialized: the
-             * server then commits the branch working copy it already has. */
-            LOGGER.warn("e", e);
+            LOGGER.warn("Could not serialize the cooperative take. Using the server branch copy", e);
             payload = new byte[0];
         }
 
@@ -1824,19 +1570,17 @@ public class TogetherClientNetwork {
     }
 
     /** Keep the original manifest timestamp across slices and retries. */
-    private static void sendAssetUploadSliced(TogetherClientConsent.Session session, File f, String relPath, long baseMtime) throws Exception {
-        long batchBytes = uploadBatchBytes();
+    private static void sendAssetUploadSliced(TogetherClientConsent.Session session, File f,
+                                                AssetUploadReview.Candidate item, String base, AssetBundle.Header bundle) throws Exception {
+        String relPath = item.path();
+        long size = item.local().size();
+        long batchBytes = Math.max(uploadBatchBytes(), (size + 4095L) / 4096L);
         long interval = uploadIntervalMs();
-        long size = f.length();
         int totalSlices = (int)Math.max(1L, (size + batchBytes - 1L) / batchBytes);
-        String sha1 = TogetherClientNetwork.sha1OfLocalFileCached(f.toPath());
-        /* The edit time travels with the content; the server stamps it onto its stored copy so
-         * later manifest diffs compare edit times, not receipt times. */
-        long mtime = Files.getLastModifiedTime(f.toPath()).toMillis();
-        UploadAck ack = new UploadAck();
+        UploadAck ack = new UploadAck(item.local().sha256());
         synchronized (session) {
             if (!session.active()) return;
-            if (uploadAcks.putIfAbsent(relPath, ack) != null) return;
+            if (uploadAcks.putIfAbsent(relPath, ack) != null) throw new IOException("Upload already pending");
         }
         try {
             try (FileChannel ch = FileChannel.open(f.toPath(), StandardOpenOption.READ)){
@@ -1862,15 +1606,24 @@ public class TogetherClientNetwork {
                     }
                     synchronized (session) {
                         if (!session.active()) return;
+                        if (!AssetUploadReview.allowed(relPath) || (!item.manual() && !TogetherSettings.assetSyncUpload.get())) {
+                            throw new UploadRejectedException("no_permission", "Upload permission changed");
+                        }
                         AssetSyncTracker.active(relPath, AssetSyncTracker.Dir.UPLOAD);
                         sendCrusher(MinecraftClient.getInstance().player, TogetherServerNetwork.SERVER_ASSET_UPLOAD, slice, pbuf -> {
-                            pbuf.writeString(relPath);
+                            pbuf.writeUuid(ack.task);
+                            pbuf.writeString(relPath, AssetPaths.MAX_PATH);
                             pbuf.writeInt(fSeq);
                             pbuf.writeInt(totalSlices);
                             pbuf.writeLong(size);
-                            pbuf.writeString(sha1);
-                            pbuf.writeLong(mtime);
-                            pbuf.writeLong(baseMtime);
+                            pbuf.writeString(ack.digest, 64);
+                            pbuf.writeString(base, 64);
+                            if (bundle != null) {
+                                pbuf.writeUuid(bundle.id());
+                                pbuf.writeInt(bundle.index());
+                                pbuf.writeInt(bundle.count());
+                                pbuf.writeString(bundle.base(), 64);
+                            }
                         });
                     }
                     /* An early rejection (bad path, lock, stale base) fails the whole upload; stop
@@ -1886,12 +1639,14 @@ public class TogetherClientNetwork {
                 }
             }
             awaitUploadAck(session, relPath, ack);
+            if (bundle != null) {
+                if (bundle.last() == "staged".equals(ack.code)) throw new UploadRejectedException("bad_seq", "Unexpected batch receipt");
+                return;
+            }
             synchronized (session) {
                 if (!session.active()) return;
                 AssetSyncTracker.done(relPath);
-                if (++assetUploadDone >= assetUploadTotal && assetUploadTotal > 0) {
-                    assetUploadFinishedAt = System.currentTimeMillis();
-                }
+                session.sharedDigests.put(relPath, ack.digest);
             }
         }
         finally {
@@ -1929,12 +1684,17 @@ public class TogetherClientNetwork {
 
     /** Slice, upload and retry with backoff. A definitive rejection fails immediately; a timeout
      *  or transport error is retried, because the server may simply have dropped the receipt. */
-    private static void sendAssetUploadWithRetry(TogetherClientConsent.Session session, File f, String relPath, long baseMtime) throws Exception {
+    private static void sendAssetUploadWithRetry(TogetherClientConsent.Session session, File f,
+                                                   AssetUploadReview.Candidate item, String base, AssetBundle.Header bundle) throws Exception {
+        String relPath = item.path();
         Exception last = null;
         for (int attempt = 1; attempt <= UPLOAD_MAX_ATTEMPTS; ++attempt) {
             try {
                 if (!session.active()) return;
-                sendAssetUploadSliced(session, f, relPath, baseMtime);
+                if (attempt > 1 && !item.local().equals(AssetTransferClient.LocalFile.read(f.toPath()))) {
+                    throw new UploadRejectedException("local_change", "Local asset changed");
+                }
+                sendAssetUploadSliced(session, f, item, base, bundle);
                 return;
             }
             catch (UploadRejectedException e) {
@@ -1956,35 +1716,32 @@ public class TogetherClientNetwork {
     }
 
     private static boolean isTransientUploadCode(String code) {
-        return "ack_timeout".equals(code) || "io_error".equals(code) || "interrupted".equals(code)
+        return "busy".equals(code) || "ack_timeout".equals(code) || "io_error".equals(code) || "interrupted".equals(code)
             || "missing_part".equals(code);
     }
 
-    /** Ask the server to resend the manifest, then download only files that differ from local. */
     public static void requestModelResync() {
-        if (!isBBSTogetherOnServer || MinecraftClient.getInstance().isIntegratedServerRunning()) return;
-        resyncMode = 1;
-        AssetSyncTracker.beginScan();
-        sendManifestVersionQuery();
+        startManualScan(AssetScan.MANUAL_DOWNLOAD);
     }
 
-    /** Ask the server to resend the manifest, then upload only local files missing from the server. */
     public static void forceUploadModels() {
-        if (!isBBSTogetherOnServer || MinecraftClient.getInstance().isIntegratedServerRunning()) return;
-        resyncMode = 2;
+        startManualScan(AssetScan.MANUAL_UPLOAD);
+    }
+
+    private static void startManualScan(AssetScan mode) {
+        if (!isBBSTogetherOnServer || TogetherClientConsent.session() == null
+            || MinecraftClient.getInstance().isIntegratedServerRunning()) return;
+        resyncMode = mode;
         AssetSyncTracker.beginScan();
-        LOGGER.warn("[BBS Assets] Manual upload requested — waiting for the server's asset manifest");
         sendManifestVersionQuery();
     }
 
-    /** Request the manifest, riding our cached manifest fingerprint along — an unchanged
-     * server answers with a cheap stub instead of the full manifest. */
     static void sendManifestVersionQuery() {
         TogetherClientConsent.Session session = TogetherClientConsent.session();
         if (session == null || !isBBSTogetherOnServer || MinecraftClient.getInstance().isIntegratedServerRunning()) return;
         PacketByteBuf buf = PacketByteBufs.create();
         buf.writeLong(AssetTransferClient.version(session));
-        TogetherClientNetworking.send((Identifier)TogetherServerNetwork.SERVER_ASSET_RESYNC, (PacketByteBuf)buf);
+        TogetherClientNetworking.send(TogetherServerNetwork.SERVER_ASSET_RESYNC, buf);
     }
 
     public static void sendSyncPref() {
@@ -1992,15 +1749,10 @@ public class TogetherClientNetwork {
             return;
         }
         PacketByteBuf buf = PacketByteBufs.create();
-        buf.writeBoolean(TogetherSettings.assetSyncReceive.get());
+        buf.writeBoolean(TogetherSettings.assetSyncDownload.get());
         TogetherClientNetworking.send(TogetherServerNetwork.SERVER_SYNC_PREF, buf);
     }
 
-    /**
-     * Deletes slice temps left behind by an interrupted transfer. They are useless without resume
-     * support and they are big: a handful of aborted 300 MB model pulls leaves ~1 GB of
-     * {@code .bbspart} junk that every subsequent startup would otherwise keep walking over.
-     */
     private static void purgeStaleTransferTemps() {
         File assetsFolder = BBSMod.getAssetsFolder();
         if (assetsFolder == null || !assetsFolder.exists()) {
@@ -2009,148 +1761,30 @@ public class TogetherClientNetwork {
         Thread thread = new Thread(() -> {
             long removed = 0L;
             int count = 0;
-            try (java.util.stream.Stream<Path> stream = Files.walk(assetsFolder.toPath(), new FileVisitOption[0])) {
-                java.util.List<Path> temps = stream
-                    .filter(Files::isRegularFile)
-                    .filter(p -> AssetPaths.isTransferTemp(p.getFileName().toString()))
-                    .collect(java.util.stream.Collectors.toList());
-                for (Path p : temps) {
+            try (var stream = Files.walk(assetsFolder.toPath())) {
+                List<Path> temps = stream.filter(Files::isRegularFile)
+                    .filter(path -> AssetPaths.isTransferTemp(path.getFileName().toString()))
+                    .toList();
+                for (Path path : temps) {
                     try {
-                        long size = Files.size(p);
-                        if (Files.deleteIfExists(p)) {
+                        long size = Files.size(path);
+                        if (Files.deleteIfExists(path)) {
                             removed += size;
-                            ++count;
+                            count++;
                         }
+                    } catch (IOException e) {
+                        LOGGER.debug("Could not remove temporary asset {}", path, e);
                     }
-                    catch (Exception ignored) {}
                 }
+            } catch (IOException | java.io.UncheckedIOException e) {
+                LOGGER.warn("Could not scan for temporary assets", e);
             }
-            catch (Exception ignored) {}
             if (count > 0) {
-                LOGGER.warn("[BBS Together] Removed leftover transfer temp files: " + count + " file(s), " + (removed / 1024L / 1024L) + " MiB");
+                LOGGER.info("Removed {} temporary asset files ({} MiB)", count, removed / (1024L * 1024L));
             }
         }, "BBSTogether-TempCleanup");
         thread.setDaemon(true);
         thread.start();
-    }
-
-    private static void sendAssetInventory() {
-        TogetherClientConsent.Session session = TogetherClientConsent.session();
-        if (session == null || MinecraftClient.getInstance().player == null) return;
-        File root = BBSMod.getAssetsFolder();
-        if (root == null || !root.isDirectory()) return;
-        if (!session.inventoryInFlight.compareAndSet(false, true)) {
-            session.inventoryDirty.set(true);
-            return;
-        }
-        Thread thread = new Thread(() -> {
-            try {
-                do {
-                    session.inventoryDirty.set(false);
-                    sendAssetInventoryNow(session, root.toPath());
-                } while (session.active() && session.inventoryDirty.get());
-            } finally {
-                session.inventoryInFlight.set(false);
-                if (session.active() && session.inventoryDirty.get()) sendAssetInventory();
-            }
-        }, "BBSTogether-AssetInventory");
-        thread.setDaemon(true);
-        thread.start();
-    }
-
-    private static void sendAssetInventoryNow(TogetherClientConsent.Session session, Path root) {
-        Map<String, String> local = new HashMap<>();
-        try (var paths = Files.walk(root)) {
-            var files = paths.filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)).iterator();
-            while (session.active() && files.hasNext()) {
-                Path path = files.next();
-                String key = root.relativize(path).toString().replace(File.separatorChar, '/');
-                if (!AssetPaths.isPublishable(key)) continue;
-                try {
-                    local.put(key, sha1OfLocalFileCached(path));
-                } catch (IOException e) {
-                    LOGGER.debug("Skipping unreadable asset {}", key, e);
-                }
-            }
-        } catch (Exception e) {
-            LOGGER.warn("[BBS Assets] Could not scan the local inventory", e);
-            return;
-        } finally {
-            saveHashCache();
-        }
-        if (!session.active()) return;
-        MapType report = new MapType();
-        boolean full;
-        synchronized (lastReportedSha1) {
-            full = lastReportedSha1.isEmpty();
-            local.forEach((key, hash) -> {
-                if (!hash.equalsIgnoreCase(lastReportedSha1.get(key))) report.putString(key, hash);
-            });
-            for (String key : lastReportedSha1.keySet()) {
-                if (!local.containsKey(key)) report.putString(key, "");
-            }
-        }
-        Identifier channel = full ? TogetherServerNetwork.SERVER_ASSET_REPORT : TogetherServerNetwork.SERVER_ASSET_REPORT_DELTA;
-        if (report.keys().isEmpty() || !sendInventory(session, channel, report)) return;
-        synchronized (lastReportedSha1) {
-            if (!session.active()) return;
-            lastReportedSha1.clear();
-            lastReportedSha1.putAll(local);
-        }
-    }
-
-    private static void sendFilmInventory() {
-        TogetherClientConsent.Session session = TogetherClientConsent.session();
-        if (session == null || MinecraftClient.getInstance().player == null || !session.filmInventoryInFlight.compareAndSet(false, true)) return;
-        lastFilmInventoryAttempt = System.currentTimeMillis();
-        Thread thread = new Thread(() -> {
-            try {
-                MapType report = new MapType();
-                for (String filmId : BBSMod.getFilms().getKeys()) {
-                    if (!session.active()) return;
-                    File file = BBSMod.getFilms().getFile(filmId);
-                    if (file == null || !file.isFile()) continue;
-                    String hash = FileHashes.sha1(file.toPath());
-                    if (hash != null) report.putString(filmId, hash);
-                }
-                if (!sendInventory(session, TogetherServerNetwork.SERVER_FILM_INVENTORY, report) && session.active()) {
-                    AUTO_SYNC_SCHEDULER.schedule(() -> MinecraftClient.getInstance().execute(() -> {
-                        if (session.active()) sendFilmInventory();
-                    }), 5L, TimeUnit.SECONDS);
-                }
-            } catch (Exception e) {
-                LOGGER.warn("[BBSTogether] Could not send film inventory", e);
-            } finally {
-                session.filmInventoryInFlight.set(false);
-            }
-        }, "BBSTogether-FilmInventory");
-        thread.setDaemon(true);
-        thread.start();
-    }
-
-    /** Called by inventory workers. A receipt only applies to the session that sent the report. */
-    private static boolean sendInventory(TogetherClientConsent.Session session, Identifier channel, MapType report) {
-        long id = nextReportId.getAndIncrement();
-        CompletableFuture<Boolean> pending = new CompletableFuture<>();
-        pendingReports.put(id, pending);
-        try {
-            MinecraftClient client = MinecraftClient.getInstance();
-            client.execute(() -> {
-                if (!session.active() || client.player == null || pendingReports.get(id) != pending) {
-                    pending.complete(false);
-                    return;
-                }
-                sendCrusher(client.player, channel, report, buf -> buf.writeLong(id));
-            });
-            return pending.get(REPORT_ACK_TIMEOUT_MS, TimeUnit.MILLISECONDS) && session.active();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } catch (java.util.concurrent.TimeoutException | java.util.concurrent.ExecutionException e) {
-            LOGGER.debug("Inventory acknowledgement failed for {}", channel, e);
-        } finally {
-            pendingReports.remove(id, pending);
-        }
-        return false;
     }
 
     /** Terminal fate of one uploaded file. An empty path rejects every pending upload (the server
@@ -2159,8 +1793,9 @@ public class TogetherClientNetwork {
         if (buf == null) {
             return;
         }
-        String path = buf.readString(512);
-        buf.readString(64); // SHA-1 echoed by the server
+        UUID task = buf.readUuid();
+        String path = buf.readString(AssetPaths.MAX_PATH);
+        String digest = buf.readString(64);
         boolean ok = buf.readBoolean();
         String code = buf.readString(64);
         if (path.isEmpty()) {
@@ -2170,21 +1805,7 @@ public class TogetherClientNetwork {
             return;
         }
         UploadAck pending = uploadAcks.get(path);
-        if (pending != null) {
-            pending.complete(ok, code);
-            return;
-        }
-        TogetherClientConsent.Session session = TogetherClientConsent.session();
-        if (ok && session != null) MinecraftClient.getInstance().execute(() -> {
-            if (session.active()) AssetSyncTracker.done(path);
-        });
-    }
-
-    private static void handleInventoryAck(PacketByteBuf buf) {
-        if (buf == null || !buf.isReadable(13)) return;
-        CompletableFuture<Boolean> pending = pendingReports.get(buf.readLong());
-        buf.skipBytes(Byte.BYTES + Integer.BYTES); // Report kind and entry count
-        if (pending != null) pending.complete(true);
+        if (pending != null) pending.receive(task, digest, ok, code);
     }
 
     public static void stripRecordingCommands(Replay replay) {
@@ -2192,19 +1813,17 @@ public class TogetherClientNetwork {
             if (replay.actions == null) {
                 return;
             }
-            List allClips = replay.actions.getClips(Clip.class);
+            List<Clip> allClips = replay.actions.getClips(Clip.class);
             if (allClips == null || allClips.isEmpty()) {
                 return;
             }
             int maxTick = 0;
-            for (Object clipObj : allClips) {
-                Clip clip = (Clip)clipObj;
+            for (Clip clip : allClips) {
                 maxTick = Math.max(maxTick, (Integer)clip.tick.get() + (Integer)clip.duration.get());
             }
             int trimThreshold = maxTick - 5;
-            ArrayList<Clip> toRemove = new ArrayList<Clip>();
-            for (Object clipObj : allClips) {
-                Clip clip = (Clip)clipObj;
+            List<Clip> toRemove = new ArrayList<>();
+            for (Clip clip : allClips) {
                 if ((Integer)clip.tick.get() >= trimThreshold) {
                     toRemove.add(clip);
                     continue;
@@ -2214,14 +1833,16 @@ public class TogetherClientNetwork {
                     if (!serialized.contains("bbstogether")) continue;
                     toRemove.add(clip);
                 }
-                catch (Exception exception) {}
+                catch (Exception exception) {
+                    LOGGER.debug("Could not inspect recorded action", exception);
+                }
             }
             for (Clip clip : toRemove) {
                 replay.actions.remove(clip);
             }
         }
         catch (Exception e) {
-            LOGGER.warn("e", e);
+            LOGGER.warn("Could not filter recording commands", e);
         }
     }
 
@@ -2292,6 +1913,13 @@ public class TogetherClientNetwork {
         if (!isBBSTogetherOnServer) {
             return;
         }
+        // POV factories are client-only. Send the serialized track for edits within it.
+        for (BaseValue parent = value.getParent(); parent != null; parent = parent.getParent()) {
+            if (parent.getParent() instanceof mchorse.bbs_mod.film.replays.ReplayKeyframes && PovData.track(parent.getId())) {
+                value = parent;
+                break;
+            }
+        }
         sendSyncDataPayload(filmId, value.getPath().strings, value.toData());
     }
 
@@ -2333,39 +1961,30 @@ public class TogetherClientNetwork {
         }
     }
 
-    /** Broadcast an undo/redo with the entry's expected baseline attached, so the server
-     * can refuse a rollback that would wipe another player's newer edit (s_undo_sync). */
     public static void sendUndoSync(String filmId, List<UndoChangePayload> changes) {
-        if (!isBBSTogetherOnServer || changes.isEmpty()) {
+        if (!isBBSTogetherOnServer || changes.isEmpty() || MinecraftClient.getInstance().player == null) {
             return;
         }
-        if (MinecraftClient.getInstance().player == null) {
-            return;
-        }
-        /* The undo delta can be far larger than one crusher chunk (many clips, big keyframe
-         * payloads). Serialize it into the chunked payload instead of the consumer tail: the
-         * crusher splits the payload across chunks, whereas the tail is appended whole to the
-         * last chunk and would push it over the encoder limit and drop the whole undo. */
+        // Keep both snapshots in the chunked payload so large timelines fit.
         PacketByteBuf layout = PacketByteBufs.create();
-        layout.writeString(filmId);
-        layout.writeInt(changes.size());
-        for (UndoChangePayload c : changes) {
-            layout.writeInt(c.path.size());
-            for (String s : c.path) {
-                layout.writeString(s);
+        try {
+            layout.writeString(filmId);
+            layout.writeInt(changes.size());
+            boolean cameraChanged = false;
+            for (UndoChangePayload change : changes) {
+                FilmSyncMetadata.writePath(layout, change.path);
+                FilmSyncMetadata.writeUndoValue(layout, change.data);
+                FilmSyncMetadata.writeUndoValue(layout, change.expected);
+                cameraChanged |= FilmSyncMetadata.cameraTrack(change.path);
             }
-            byte[] data = DataStorageUtils.writeToBytes(c.data);
-            layout.writeInt(data.length);
-            layout.writeBytes(data);
-            byte[] expected = DataStorageUtils.writeToBytes(c.expected);
-            layout.writeInt(expected.length);
-            layout.writeBytes(expected);
+            layout.writeString(filmBranch(filmId));
+            byte[] payload = new byte[layout.readableBytes()];
+            layout.readBytes(payload);
+            sendCrusher(MinecraftClient.getInstance().player, TogetherServerNetwork.SERVER_UNDO_SYNC, payload, null);
+            if (cameraChanged) evictCachedFilm(filmId);
+        } finally {
+            layout.release();
         }
-        layout.writeString(filmBranch(filmId));
-        byte[] payload = new byte[layout.readableBytes()];
-        layout.getBytes(layout.readerIndex(), payload);
-        layout.release();
-        sendCrusher((PlayerEntity)MinecraftClient.getInstance().player, TogetherServerNetwork.SERVER_UNDO_SYNC, payload, null);
     }
 
     static void parseFilmTransfer(Runnable parse) {
@@ -2472,7 +2091,6 @@ public class TogetherClientNetwork {
             together_applyHiddenFilmDataUpdate(hiddenPanel, data.asMap());
         }
 
-        together_saveReceivedFilm(filmId, data.asMap());
         TogetherEditSyncQueue.markChanged();
         TogetherEditSyncQueue.markCommitted();
     }
@@ -2640,11 +2258,6 @@ public class TogetherClientNetwork {
     private static void handleFilmDeletedPacket(MinecraftClient client, String filmId) {
         client.execute(() -> {
             UIFilmPanel panel;
-            try {
-                BBSMod.getFilms().delete(filmId);
-            }
-            catch (Exception exception) {
-            }
             filmBranches.remove(filmId);
             evictCachedFilm(filmId);
             commitSelections.remove(filmId);
@@ -2660,27 +2273,20 @@ public class TogetherClientNetwork {
         });
     }
 
+    public static void renameFilmState(String oldId, String newId) {
+        String branch = filmBranches.remove(oldId);
+        if (branch != null) filmBranches.put(newId, branch);
+        renameCachedFilm(oldId, newId);
+        ConcurrentHashMap<UUID, String> selections = commitSelections.remove(oldId);
+        if (selections != null) commitSelections.put(newId, selections);
+        ConcurrentHashMap<UUID, String> positions = playerCommitPositions.remove(oldId);
+        if (positions != null) playerCommitPositions.put(newId, positions);
+    }
+
     private static void handleFilmRenamedPacket(MinecraftClient client, String oldId, String newId) {
         client.execute(() -> {
             UIFilmPanel panel;
-            try {
-                BBSMod.getFilms().rename(oldId, newId);
-            }
-            catch (Exception exception) {
-            }
-            String branch = filmBranches.remove(oldId);
-            if (branch != null) {
-                filmBranches.put(newId, branch);
-            }
-            renameCachedFilm(oldId, newId);
-            ConcurrentHashMap<UUID, String> oldSelections = commitSelections.remove(oldId);
-            if (oldSelections != null) {
-                commitSelections.put(newId, oldSelections);
-            }
-            ConcurrentHashMap<UUID, String> oldPositions = playerCommitPositions.remove(oldId);
-            if (oldPositions != null) {
-                playerCommitPositions.put(newId, oldPositions);
-            }
+            renameFilmState(oldId, newId);
             UIDashboard dashboard = TogetherClientNetwork.getDashboardIfOpen();
             UIFilmPanel uIFilmPanel = panel = dashboard == null ? null : (UIFilmPanel)dashboard.getPanel(UIFilmPanel.class);
             if (panel != null) {
@@ -2692,25 +2298,6 @@ public class TogetherClientNetwork {
         });
     }
 
-    public static void sendFilmDeleted(String filmId) {
-        if (!isBBSTogetherOnServer) {
-            return;
-        }
-        PacketByteBuf buf = PacketByteBufs.create();
-        buf.writeString(filmId);
-        TogetherClientNetworking.send((Identifier)TogetherServerNetwork.SERVER_FILM_DELETED, (PacketByteBuf)buf);
-    }
-
-    public static void sendFilmRenamed(String oldId, String newId) {
-        if (!isBBSTogetherOnServer) {
-            return;
-        }
-        PacketByteBuf buf = PacketByteBufs.create();
-        buf.writeString(oldId);
-        buf.writeString(newId);
-        TogetherClientNetworking.send((Identifier)TogetherServerNetwork.SERVER_FILM_RENAMED, (PacketByteBuf)buf);
-    }
-
     private static void handleFilmListChangedPacket(MinecraftClient client) {
         client.execute(() -> {
             UIFilmPanel panel;
@@ -2720,12 +2307,6 @@ public class TogetherClientNetwork {
                 panel.requestNames();
             }
         });
-        /* Someone else saved/renamed/created a film — pull the changed ones on demand,
-         * debounced so a burst of saves during editing doesn't trigger a pull per save. */
-        long now = System.currentTimeMillis();
-        if (now - lastFilmInventoryAttempt > 3000L) {
-            TogetherClientNetwork.sendFilmInventory();
-        }
     }
 
     public static void sendFilmListChanged() {
@@ -2897,7 +2478,7 @@ public class TogetherClientNetwork {
             });
         }
         catch (Exception e) {
-            LOGGER.warn("e", e);
+            LOGGER.warn("Could not remove local model {}", modelId, e);
             ok = false;
         }
         localOnlyModels.remove(modelId);
@@ -3392,40 +2973,37 @@ public class TogetherClientNetwork {
 
     /** Restore the authoritative values after the server rejects an undo or redo. */
     private static void handleUndoRejectedPacket(MinecraftClient client, byte[] payload) {
-        if (payload == null) {
-            return;
+        TogetherClientConsent.Session session = TogetherClientConsent.session();
+        if (session == null || payload == null) return;
+        PacketByteBuf buf = new PacketByteBuf(Unpooled.wrappedBuffer(payload));
+        try {
+            String filmId = buf.readString();
+            int count = buf.readInt();
+            if (count < 0 || count > FilmSyncMetadata.MAX_UNDO_CHANGES) return;
+            record Correction(List<String> path, BaseType value) {}
+            List<Correction> corrections = new ArrayList<>(count);
+            for (int i = 0; i < count; i++) {
+                List<String> path = FilmSyncMetadata.readPath(buf);
+                BaseType value = DataStorageUtils.readFromBytes(FilmSyncMetadata.readUndoValue(buf));
+                if (value == null) return;
+                corrections.add(new Correction(path, value));
+            }
+            if (buf.isReadable()) return;
+            client.execute(() -> {
+                if (!session.active()) return;
+                for (Correction correction : corrections) {
+                    together_applyIncomingFilmDataSync(filmId, correction.path(), correction.value());
+                }
+                if (client.inGameHud != null) {
+                    client.inGameHud.setOverlayMessage(Text.translatable("bbs_together.commit.undo.rejected")
+                        .formatted(net.minecraft.util.Formatting.YELLOW), false);
+                }
+            });
+        } catch (RuntimeException e) {
+            LOGGER.warn("Invalid undo correction", e);
+        } finally {
+            buf.release();
         }
-        PacketByteBuf buf = PacketByteBufs.create();
-        buf.writeBytes(payload);
-        String filmId = buf.readString();
-        int count = buf.readInt();
-        ArrayList<List<String>> paths = new ArrayList<List<String>>();
-        ArrayList<BaseType> datas = new ArrayList<BaseType>();
-        for (int i = 0; i < count; ++i) {
-            int pathSize = buf.readInt();
-            ArrayList<String> path = new ArrayList<String>();
-            for (int j = 0; j < pathSize; ++j) {
-                path.add(buf.readString());
-            }
-            int len = buf.readInt();
-            byte[] bytes = new byte[len];
-            buf.readBytes(bytes);
-            BaseType data = DataStorageUtils.readFromBytes(bytes);
-            if (data == null) {
-                continue;
-            }
-            paths.add(path);
-            datas.add(data);
-        }
-        client.execute(() -> {
-            for (int i = 0; i < paths.size(); ++i) {
-                together_applyIncomingFilmDataSync(filmId, paths.get(i), datas.get(i));
-            }
-            MinecraftClient mc = MinecraftClient.getInstance();
-            if (mc != null && mc.inGameHud != null) {
-                mc.inGameHud.setOverlayMessage(Text.translatable("bbs_together.commit.undo.rejected").formatted(net.minecraft.util.Formatting.YELLOW), false);
-            }
-        });
     }
 
     private static void handleFilmDataSyncPacket(MinecraftClient client, byte[] payload, PacketByteBuf buf) {
@@ -3475,11 +3053,9 @@ public class TogetherClientNetwork {
     }
 
     private static boolean applyAtPath(BaseValueGroup current, List<String> path, int depth, BaseType data) {
-        if (depth >= path.size()) {
-            return false;
-        }
+        if (depth >= path.size()) return false;
         String segment = path.get(depth);
-        BaseValue child = current.get(segment);
+        BaseValue child = current instanceof ValueGroup owner ? PovData.resolve(owner, segment) : current.get(segment);
         if (current instanceof Replays replays && child == null) {
             /* A move can arrive after its replay was deleted. Passing a wrapped map to
              * Replays.fromData would clear the entire list. Recordings also use indices. */
@@ -3494,7 +3070,7 @@ public class TogetherClientNetwork {
         if (child == null) {
             if (current instanceof FormProperties) {
                 FormProperties formProps = (FormProperties)current;
-                KeyframeChannel channel = new KeyframeChannel(segment, null);
+                KeyframeChannel<?> channel = new KeyframeChannel<>(segment, null);
                 channel.fromData(data);
                 if (channel.getFactory() != null) {
                     formProps.tracks.put(TrackId.parse(segment), channel);
@@ -3698,17 +3274,15 @@ public class TogetherClientNetwork {
         if (panel != null && panel.getData() != null && ((Film)panel.getData()).getId().equals(filmId)) {
             return (Film)panel.getData();
         }
-        return (Film)BBSMod.getFilms().load(filmId);
-    }
-
-    private static void together_saveReceivedFilm(String filmId, MapType data) {
-        BBSMod.getFilms().save(filmId, data);
-        try {
-            ContentType.FILMS.getRepository().save(filmId, data);
+        if (MinecraftClient.getInstance().isIntegratedServerRunning()) {
+            return BBSMod.getFilms().load(filmId);
         }
-        catch (Exception exception) {
-            LOGGER.warn("exception", exception);
-        }
+        MapType data = cachedFilmData(filmId);
+        if (data == null) return null;
+        Film film = new Film();
+        film.setId(filmId);
+        film.fromData(data);
+        return film;
     }
 
     private static void together_applyHiddenFilmDataUpdate(UIFilmPanel panel, MapType data) {
@@ -3990,7 +3564,7 @@ public class TogetherClientNetwork {
         UIKeyframeDopeSheet dopeSheet = (UIKeyframeDopeSheet)graph;
         for (UIKeyframeSheet sheet : dopeSheet.getSheets()) {
             if (sheet.selection == null || sheet.selection.getIndices().isEmpty()) continue;
-            saved.put(sheet.id, new ArrayList(sheet.selection.getIndices()));
+            saved.put(sheet.id, new ArrayList<>(sheet.selection.getIndices()));
         }
         return saved;
     }
@@ -4037,6 +3611,10 @@ public class TogetherClientNetwork {
         }
 
         public void updateTarget(int editorType, float tick, float row, List<Integer> selected, int playheadTick) {
+            if (this.editorType != editorType || editorType == mchorse.bbs_together.compat.PovEditorCompat.EDITOR) {
+                this.currentRow = row;
+                this.currentTick = tick;
+            }
             this.editorType = editorType;
             this.targetTick = tick;
             this.targetRow = row;

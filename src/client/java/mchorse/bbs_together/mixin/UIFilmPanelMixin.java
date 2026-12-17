@@ -1,10 +1,6 @@
 package mchorse.bbs_together.mixin;
 
-import mchorse.bbs_together.compat.ClientCompat;
-
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,14 +10,10 @@ import mchorse.bbs_mod.data.types.MapType;
 import mchorse.bbs_mod.film.Film;
 import mchorse.bbs_mod.film.Recorder;
 import mchorse.bbs_mod.film.replays.Replay;
-import mchorse.bbs_mod.film.replays.tracks.TrackId;
-import mchorse.bbs_mod.settings.values.base.BaseValue;
-import mchorse.bbs_mod.ui.film.UIClips;
 import mchorse.bbs_mod.ui.film.UIFilmPanel;
 import mchorse.bbs_mod.ui.framework.UIContext;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.UIKeyframeSheet;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.UIKeyframes;
-import mchorse.bbs_mod.ui.framework.elements.input.keyframes.graphs.IUIKeyframeGraph;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.graphs.UIKeyframeDopeSheet;
 import mchorse.bbs_mod.ui.utils.icons.Icons;
 import mchorse.bbs_mod.utils.CollectionUtils;
@@ -34,7 +26,10 @@ import mchorse.bbs_together.ReplayIndexes;
 import mchorse.bbs_together.ITogetherDopeSheet;
 import mchorse.bbs_together.ITogetherReplaysEditor;
 import mchorse.bbs_together.bbsop.BbsOpClientState;
+import mchorse.bbs_together.compat.ClientCompat;
+import mchorse.bbs_together.compat.PovEditorCompat;
 import mchorse.bbs_together.locks.ClipLockClient;
+import mchorse.bbs_together.network.CoopClient;
 import mchorse.bbs_together.network.TogetherClientNetwork;
 import mchorse.bbs_together.network.TogetherUndoSync;
 import net.fabricmc.api.EnvType;
@@ -46,31 +41,21 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * All UIFilmPanel injections in one class: collaboration cursor/selection sync, undo/redo
- * broadcast, film appearance/join sync, recording sync, film CRUD broadcast and the
- * read-only (level 0) flight lock. Handler declaration order below mirrors the previous
- * cross-class application order (same-config mixins applied in json listing order).
- */
 @Environment(value=EnvType.CLIENT)
 @Mixin(value={UIFilmPanel.class}, remap=false)
 public class UIFilmPanelMixin {
     @Unique
     private static final long TOGETHER_FS2_SELECTION_FLUSH_INTERVAL_MS = 250L;
     @Unique
-    private List<Integer> together_fs2LastSelection = Collections.emptyList();
+    private List<Integer> together_fs2LastSelection = List.of();
     @Unique
     private long together_fs2LastSelectionSent;
     @Unique
     private int together_fs2LastReplayCursor = Integer.MIN_VALUE;
     @Unique
-    private long together_fs2LastReplayCursorSent;
-    @Unique
     private String together_fs2LastSentReplayFilmId = "";
     @Unique
     private int together_fs2LastSentReplayIndex = Integer.MIN_VALUE;
-    @Unique
-    private String together_fs2LastJoinFilmId = "";
 
     /**
      * Keep a copy of the complete film the editor just received. Opening the same film again
@@ -91,165 +76,91 @@ public class UIFilmPanelMixin {
         }
     }
 
-    @Inject(method={"fillData"}, at={@At(value="TAIL")}, remap=false)
+    @Inject(method="fillData", at=@At("TAIL"), remap=false)
     private void onFillData(CallbackInfo ci) {
-        int idx;
-        Replay replay;
-        if (!TogetherClientNetwork.isConnected()) {
-            return;
-        }
-        UIFilmPanel self = (UIFilmPanel)(Object)this;
-        Film data = (Film)self.getData();
-        TogetherClientNetwork.sendFilmSelection(data != null ? data.getId() : "");
-        if (data != null && (replay = self.replayEditor.getReplay()) != null && (idx = ReplayIndexes.identityReplayIndex(data.replays.getList(), replay)) >= 0) {
-            TogetherClientNetwork.sendReplaySelection(data.getId(), idx);
+        if (!TogetherClientNetwork.isConnected()) return;
+
+        UIFilmPanel panel = (UIFilmPanel)(Object)this;
+        Film film = panel.getData();
+        String filmId = film == null ? "" : film.getId();
+        TogetherClientNetwork.sendFilmSelection(filmId);
+        if (filmId == null || filmId.isEmpty()) return;
+
+        together_fs2AnnounceReplaySelection(panel, film, true);
+        together_fs2ResetCursorBroadcastCache();
+        if (!FilmSnapshotClient.consumeSmallReenterAppearJoinSuppressed(filmId)) {
+            FilmSnapshotClient.sendFilmJoinRequest(filmId);
         }
     }
 
-    @Inject(method={"fillData"}, at={@At(value="TAIL")}, remap=false)
-    private void togetherOnAppear(CallbackInfo callbackInfo) {
-        if (!TogetherClientNetwork.isConnected()) {
-            return;
-        }
-        UIFilmPanel uIFilmPanel = (UIFilmPanel)(Object)this;
-        if (uIFilmPanel.getData() == null) {
-            return;
-        }
-        Film film = (Film)uIFilmPanel.getData();
-        String string = film.getId();
-        if (string == null || string.isEmpty()) {
-            return;
-        }
-        TogetherClientNetwork.sendFilmSelection(string);
-        this.together_fs2AnnounceReplaySelection(uIFilmPanel, film, true);
-        this.together_fs2ResetCursorBroadcastCache();
-        this.together_fs2LastJoinFilmId = string;
-        if (!FilmSnapshotClient.consumeSmallReenterAppearJoinSuppressed(string)) {
-            FilmSnapshotClient.sendFilmJoinRequest(string);
-        }
-    }
-
-    @Inject(method={"fillData"}, at={@At(value="TAIL")}, remap=false)
-    private void togetherOnJoinFilm(CallbackInfo callbackInfo) {
-        if (!TogetherClientNetwork.isConnected()) {
-            return;
-        }
-        UIFilmPanel uIFilmPanel = (UIFilmPanel)(Object)this;
-        if (uIFilmPanel.getData() == null) {
-            return;
-        }
-        String string = ((Film)uIFilmPanel.getData()).getId();
-        if (string == null || string.isEmpty() || string.equals(this.together_fs2LastJoinFilmId)) {
-            return;
-        }
-        this.together_fs2LastJoinFilmId = string;
-        FilmSnapshotClient.sendFilmJoinRequest(string);
-    }
-
-    @Inject(method={"render"}, at={@At(value="HEAD")}, remap=false)
+    @Inject(method="render", at=@At("HEAD"), remap=false)
     private void onRenderHead(UIContext context, CallbackInfo ci) {
-        UIFilmPanel self = (UIFilmPanel)(Object)this;
-        if (!TogetherClientNetwork.isConnected()) {
-            return;
-        }
-        if (self.getData() == null) {
-            return;
-        }
+        UIFilmPanel panel = (UIFilmPanel)(Object)this;
+        if (!TogetherClientNetwork.isConnected() || panel.getData() == null) return;
+
         float frameDelta = ClientCompat.frameDelta(MinecraftClient.getInstance());
-        for (TogetherClientNetwork.CursorPosition pos : TogetherClientNetwork.playerCursors.values()) {
-            pos.interpolate(frameDelta);
+        for (TogetherClientNetwork.CursorPosition cursor : TogetherClientNetwork.playerCursors.values()) {
+            cursor.interpolate(frameDelta);
+        }
+        if (CameraKeyframeSync.hasCameraKeyframeEditor(panel)) {
+            CameraKeyframeSync.setCameraKeyframeHighlights(panel);
+            return;
+        }
+        var timeline = PovEditorCompat.timeline(panel);
+        if (timeline != null && timeline.view != null && timeline.view.getGraph() instanceof UIKeyframeDopeSheet sheet
+            && sheet instanceof ITogetherDopeSheet highlights) {
+            highlights.together_setExternalHighlights(together_fs2BuildHighlights(panel, sheet));
         }
     }
 
-    @Inject(method={"render"}, at={@At(value="HEAD")}, remap=false)
-    private void together_fs2RenderHead(UIContext uIContext, CallbackInfo callbackInfo) {
-        UIFilmPanel uIFilmPanel = (UIFilmPanel)(Object)this;
-        if (TogetherClientNetwork.isConnected() && uIFilmPanel.getData() != null && CameraKeyframeSync.hasCameraKeyframeEditor(uIFilmPanel)) {
-            CameraKeyframeSync.setCameraKeyframeHighlights(uIFilmPanel);
-            return;
-        }
-        UIKeyframeDopeSheet uIKeyframeDopeSheet = together_fs2GetDopeSheet(uIFilmPanel);
-        if (uIKeyframeDopeSheet == null || !(uIKeyframeDopeSheet instanceof ITogetherDopeSheet)) {
-            return;
-        }
-        ITogetherDopeSheet iTogetherDopeSheet = (ITogetherDopeSheet)uIKeyframeDopeSheet;
-        iTogetherDopeSheet.together_setExternalHighlights(together_fs2BuildHighlights(uIFilmPanel, uIKeyframeDopeSheet));
-    }
-
-    @Inject(method={"render"}, at={@At(value="TAIL")}, remap=false)
+    @Inject(method="render", at=@At("TAIL"), remap=false)
     private void onRenderTail(UIContext context, CallbackInfo ci) {
-        IUIKeyframeGraph iUIKeyframeGraph;
-        UIFilmPanel self = (UIFilmPanel)(Object)this;
-        if (!TogetherClientNetwork.isConnected()) {
-            return;
-        }
-        if (self.getData() == null) {
-            return;
-        }
+        UIFilmPanel panel = (UIFilmPanel)(Object)this;
+        Film film = panel.getData();
+        if (!TogetherClientNetwork.isConnected() || film == null) return;
+
         TogetherClientNetwork.flushPendingCursor();
-        /* Keep the automatic edit lock on the clip whose keyframe editor is open. */
-        ClipLockClient.syncEditSession((Film)self.getData(), CameraKeyframeSync.openKeyframeClipIndex(self));
-        /* Cursor broadcasting and remote drawing live in together_fs2RenderTail below. The older
-         * copy of that chain that ran here sent a second, differently rounded position for the
-         * same player and painted the cursor again, which is why two heads could appear on one
-         * row. There is exactly one owner of the cursor wire now. */
+        ClipLockClient.syncEditSession(film, CameraKeyframeSync.openKeyframeClipIndex(panel));
+        together_fs2AnnounceReplaySelection(panel, film, false);
+        if (CameraKeyframeSync.hasCameraKeyframeEditor(panel)) {
+            CameraKeyframeSync.setCameraKeyframeHighlights(panel);
+            CameraKeyframeSync.sendCameraKeyframeCursor(panel, context);
+            CameraKeyframeSync.renderCameraKeyframeCursors(panel, context);
+            CameraKeyframeSync.renderCameraKeyframePlayheads(panel, context);
+            return;
+        }
+
+        int editorType = PovEditorCompat.editorType(panel);
+        if (editorType != PovEditorCompat.EDITOR && (panel.replayEditor == null || !panel.replayEditor.isVisible())) return;
+
+        var timeline = PovEditorCompat.timeline(panel);
+        if (timeline == null || timeline.view == null || !(timeline.view.getGraph() instanceof UIKeyframeDopeSheet sheet)) {
+            // POV actions have no keyframe rows. Clear the last selection once on entry.
+            if (editorType == PovEditorCompat.EDITOR && this.together_fs2LastSelectionSent != 0L) {
+                TogetherClientNetwork.sendCursorPosition(film.getId(), editorType, -1F, -1F, List.of(), panel.getCursor());
+                together_fs2ResetCursorBroadcastCache();
+            }
+            return;
+        }
+        together_fs2RenderRemoteCursors(panel, context, sheet, timeline.view);
+        List<Integer> selection = together_fs2EncodeSelection(panel, sheet);
+        float[] position = together_fs2TickRowFromKeyframes(panel, timeline.view, sheet, context.mouseX, context.mouseY);
+        long now = System.currentTimeMillis();
+        int playhead = panel.getCursor();
+        long interval = position == null ? TOGETHER_FS2_SELECTION_FLUSH_INTERVAL_MS : 33L;
+        if (playhead == this.together_fs2LastReplayCursor && selection.equals(this.together_fs2LastSelection)
+            && now - this.together_fs2LastSelectionSent < interval) {
+            return;
+        }
+        float tick = position == null ? -1F : position[0];
+        float row = position == null ? -1F : position[1];
+        TogetherClientNetwork.sendCursorPosition(film.getId(), editorType, tick, row, selection, playhead);
+        this.together_fs2LastSelection = selection;
+        this.together_fs2LastSelectionSent = now;
+        this.together_fs2LastReplayCursor = playhead;
     }
 
-    @Inject(method={"render"}, at={@At(value="TAIL")}, remap=false)
-    private void together_fs2RenderTail(UIContext uIContext, CallbackInfo callbackInfo) {
-        boolean bl;
-        UIFilmPanel uIFilmPanel = (UIFilmPanel)(Object)this;
-        if (!TogetherClientNetwork.isConnected()) {
-            return;
-        }
-        if (uIFilmPanel.getData() == null) {
-            return;
-        }
-        this.together_fs2SendCurrentReplaySelection(uIFilmPanel);
-        if (CameraKeyframeSync.hasCameraKeyframeEditor(uIFilmPanel)) {
-            CameraKeyframeSync.setCameraKeyframeHighlights(uIFilmPanel);
-            CameraKeyframeSync.sendCameraKeyframeCursor(uIFilmPanel, uIContext);
-            CameraKeyframeSync.renderCameraKeyframeCursors(uIFilmPanel, uIContext);
-            CameraKeyframeSync.renderCameraKeyframePlayheads(uIFilmPanel, uIContext);
-            return;
-        }
-        if (uIFilmPanel.replayEditor == null || !uIFilmPanel.replayEditor.isVisible()) {
-            return;
-        }
-        UIKeyframeDopeSheet uIKeyframeDopeSheet = together_fs2GetDopeSheet(uIFilmPanel);
-        if (uIKeyframeDopeSheet == null) {
-            return;
-        }
-        together_fs2RenderRemoteCursors(uIFilmPanel, uIContext, uIKeyframeDopeSheet);
-        List<Integer> list = together_fs2EncodeSelection(uIFilmPanel, uIKeyframeDopeSheet);
-        float[] fArray = together_fs2TickRowFromKeyframes(uIFilmPanel, uIFilmPanel.replayEditor.keyframeEditor.view, uIKeyframeDopeSheet, uIContext.mouseX, uIContext.mouseY);
-        boolean bl2 = fArray != null;
-        long l = System.currentTimeMillis();
-        int n = uIFilmPanel.getCursor();
-        boolean bl3 = n != this.together_fs2LastReplayCursor;
-        boolean bl4 = bl = !list.equals(this.together_fs2LastSelection);
-        if (!(bl2 || bl || bl3 || l - this.together_fs2LastSelectionSent >= TOGETHER_FS2_SELECTION_FLUSH_INTERVAL_MS)) {
-            return;
-        }
-        if (!bl && !bl3 && l - this.together_fs2LastSelectionSent < 33L) {
-            return;
-        }
-        float f = -1.0f;
-        float f2 = -1.0f;
-        if (bl2) {
-            f = fArray[0];
-            f2 = fArray[1];
-        }
-        String string = ((Film)uIFilmPanel.getData()).getId();
-        TogetherClientNetwork.sendCursorPosition(string, CameraKeyframeSync.replayEditorType(uIFilmPanel.replayEditor), f, f2, list, n);
-        this.together_fs2LastSelection = new ArrayList<Integer>(list);
-        this.together_fs2LastSelectionSent = l;
-        this.together_fs2LastReplayCursor = n;
-        this.together_fs2LastReplayCursorSent = l;
-    }
-
-    /* Read-only lock: a level-0 player cannot toggle camera flight. setFlight(false) on panel
-     * close is left alone (that's cleanup), only the user-initiated toggle is blocked. */
+    // Preserve the flight reset that BBS performs when the panel closes.
     @Inject(method={"toggleFlight"}, at={@At(value="HEAD")}, cancellable=true, remap=false)
     private void together$blockToggleFlight(CallbackInfo ci) {
         if (!BbsOpClientState.canEdit("film")) {
@@ -266,32 +177,25 @@ public class UIFilmPanelMixin {
         if (self.getData() == null) {
             return;
         }
-        TogetherClientNetwork.sendFilmSaveSync(((Film)self.getData()).getId(), (Film)self.getData());
+        TogetherClientNetwork.sendFilmSaveSync(self.getData().getId(), self.getData());
         TogetherClientNetwork.sendFilmListChanged();
     }
-
-    /* Coop recording guards. BBS's film panel stops whatever take is running the moment
-     * the dashboard opens (pickUpRecording, an onOpen hook) and applies it to this panel's
-     * film — which during a cooperative take would kill it behind the member's back, and
-     * NPE-crash when the panel has no film loaded. */
 
     @Inject(method={"pickUpRecording"}, at={@At(value="HEAD")}, cancellable=true, remap=false)
     private void together$guardPickUpRecording(CallbackInfo ci) {
         /* A coop take only ends when the member stops it or hands it in. */
-        if (mchorse.bbs_together.network.CoopClient.isInSession() || ((UIFilmPanel)(Object)this).getData() == null) {
+        if (CoopClient.isInSession() || ((UIFilmPanel)(Object)this).getData() == null) {
             ci.cancel();
         }
     }
 
     @Inject(method={"applyRecordedKeyframes"}, at={@At(value="HEAD")}, cancellable=true, remap=false)
     private void together$guardApplyRecordedKeyframes(Recorder recorder, Film film, CallbackInfo ci) {
-        /* The take belongs to the coop session's film: when this panel holds nothing or a
-         * different film, deliver it directly instead of dropping or misplacing it
-         * (vanilla would also NPE on the null film). */
-        if (film == null || (mchorse.bbs_together.network.CoopClient.isInSession()
-            && !film.getId().equals(mchorse.bbs_together.network.CoopClient.room.filmId))) {
-            if (mchorse.bbs_together.network.CoopClient.isCoopTakeActive()) {
-                mchorse.bbs_together.network.CoopClient.sendTakeDirect(recorder);
+        // The open panel may belong to a different film than the cooperative take.
+        if (film == null || (CoopClient.isInSession()
+            && !film.getId().equals(CoopClient.room.filmId))) {
+            if (CoopClient.isCoopTakeActive()) {
+                CoopClient.sendTakeDirect(recorder);
             }
             ci.cancel();
         }
@@ -310,64 +214,42 @@ public class UIFilmPanelMixin {
 
     @Inject(method={"applyRecordedKeyframes"}, at={@At(value="TAIL")}, remap=false)
     private void onApplyRecordedKeyframesSyncReplay(Recorder recorder, Film film, CallbackInfo ci) {
-        /* Coop takes travel to the server exclusively through RECORDING_FINISHED; the
-         * per-channel sync below would only race the server-side merge (and is refused
-         * there anyway while the session lock holds). */
-        if (mchorse.bbs_together.network.CoopClient.isInSession()) {
-            return;
-        }
-        if (!TogetherClientNetwork.isConnected()) {
-            return;
-        }
-        if (film == null) {
-            return;
-        }
-        int replayIdx = recorder.exception;
-        Replay replay = (Replay)CollectionUtils.getSafe((List)film.replays.getList(), (int)replayIdx);
-        if (replay == null) {
-            return;
-        }
+        // The server merges cooperative takes as a single recording.
+        if (CoopClient.isInSession() || !TogetherClientNetwork.isConnected() || film == null || recorder == null) return;
+
+        Replay replay = CollectionUtils.getSafe(film.replays.getList(), recorder.exception);
+        if (replay == null) return;
+
         String filmId = film.getId();
-        String idxStr = String.valueOf(replayIdx);
+        String index = String.valueOf(recorder.exception);
         TogetherClientNetwork.stripRecordingCommands(replay);
-        List<String> kfBase = Arrays.asList("replays", idxStr, "keyframes");
-        for (KeyframeChannel ch : replay.keyframes.getChannels()) {
-            if (ch.isEmpty()) continue;
-            ArrayList<String> path = new ArrayList<String>(kfBase);
-            path.add(ch.getId());
-            TogetherClientNetwork.sendSyncDataWithPath(filmId, path, (BaseValue)ch);
+        for (KeyframeChannel<?> channel : replay.keyframes.getChannels()) {
+            if (channel.isEmpty()) continue;
+            List<String> path = List.of("replays", index, "keyframes", channel.getId());
+            TogetherClientNetwork.sendSyncDataWithPath(filmId, path, channel);
         }
         if (replay.properties != null && replay.properties.tracks != null) {
-            List<String> propBase = Arrays.asList("replays", idxStr, "properties");
-            for (Map.Entry<TrackId, KeyframeChannel> entry : replay.properties.tracks.entrySet()) {
-                KeyframeChannel ch = entry.getValue();
-                if (ch.isEmpty()) continue;
-                ArrayList<String> path = new ArrayList<String>(propBase);
-                path.add(entry.getKey().toKey());
-                TogetherClientNetwork.sendSyncDataWithPath(filmId, path, (BaseValue)ch);
+            for (var entry : replay.properties.tracks.entrySet()) {
+                KeyframeChannel<?> channel = entry.getValue();
+                if (channel.isEmpty()) continue;
+                List<String> path = List.of("replays", index, "properties", entry.getKey().toKey());
+                TogetherClientNetwork.sendSyncDataWithPath(filmId, path, channel);
             }
         }
         TogetherClientNetwork.recordingSessionActive = false;
     }
 
-    @Inject(method={"receiveActions"}, at={@At(value="INVOKE", target="Lmchorse/bbs_mod/ui/film/UIFilmPanel;save()V", remap=false)}, remap=false)
-    private void onReceiveActions(String string, int n, int n2, BaseType baseType, CallbackInfo callbackInfo) {
-        UIFilmPanel uIFilmPanel = (UIFilmPanel)(Object)this;
-        Film film = (Film)uIFilmPanel.getData();
-        if (film == null || string == null || !string.equals(film.getId())) {
-            return;
-        }
-        List list = film.replays.getList();
-        if (n < 0 || n >= list.size()) {
-            return;
-        }
-        Replay replay = (Replay)list.get(n);
-        if (replay == null || replay.actions == null) {
-            return;
-        }
-        MapType mapType = new MapType();
-        mapType.put("actions", replay.actions.toData());
-        RecordingSyncGate.sendRecordingFinishedData(string, n, (BaseType)mapType);
+    @Inject(method="receiveActions", at=@At(value="INVOKE", target="Lmchorse/bbs_mod/ui/film/UIFilmPanel;save()V", remap=false), remap=false)
+    private void onReceiveActions(String filmId, int replayIndex, int tick, BaseType data, CallbackInfo ci) {
+        Film film = ((UIFilmPanel)(Object)this).getData();
+        if (film == null || filmId == null || !filmId.equals(film.getId())) return;
+
+        Replay replay = CollectionUtils.getSafe(film.replays.getList(), replayIndex);
+        if (replay == null || replay.actions == null) return;
+
+        MapType recorded = new MapType();
+        recorded.put("actions", replay.actions.toData());
+        RecordingSyncGate.sendRecordingFinishedData(filmId, replayIndex, recorded);
     }
 
     @Inject(method={"undo"}, at={@At(value="TAIL")}, remap=false)
@@ -380,218 +262,146 @@ public class UIFilmPanelMixin {
         TogetherUndoSync.broadcast((UIFilmPanel)(Object)this, true);
     }
 
-    /* ---- cursor / playhead sync helpers (legacy paths, gated by CameraKeyframeSync) ---- */
-
     @Unique
-    private float[] together_tickRowFromClips(UIClips clips, int mx, int my) {
-        if (!clips.area.isInside(mx, my)) {
-            return null;
-        }
-        float tick = (float)clips.fromGraphX(mx);
-        int layer = clips.fromLayerY(my);
-        if (layer < 0) {
-            layer = 0;
-        }
-        int rowTop = clips.toLayerY(layer);
-        float frac = Math.max(0.0f, Math.min(0.999f, (float)(my - rowTop) / 20.0f));
-        return new float[]{tick, (float)layer + frac};
-    }
+    private void together_fs2AnnounceReplaySelection(UIFilmPanel panel, Film film, boolean force) {
+        int index = ReplayIndexes.identityReplayIndex(film.replays.getList(), PovEditorCompat.replay(panel));
+        if (index < 0) return;
 
-    /* ---- FS2 keyframe collaboration helpers ------------------------------------------- */
-
-    @Unique
-    private void together_fs2SendCurrentReplaySelection(UIFilmPanel uIFilmPanel) {
-        if (uIFilmPanel.replayEditor == null || uIFilmPanel.getData() == null) {
+        String filmId = film.getId();
+        if (!force && index == this.together_fs2LastSentReplayIndex && filmId.equals(this.together_fs2LastSentReplayFilmId)) {
             return;
         }
-        Film film = (Film)uIFilmPanel.getData();
-        this.together_fs2AnnounceReplaySelection(uIFilmPanel, film, false);
-    }
-
-    @Unique
-    private void together_fs2AnnounceReplaySelection(UIFilmPanel uIFilmPanel, Film film, boolean bl) {
-        Replay replay = uIFilmPanel.replayEditor.getReplay();
-        int n = ReplayIndexes.identityReplayIndex(film.replays.getList(), replay);
-        String string = film.getId();
-        if (n < 0 || !bl && string.equals(this.together_fs2LastSentReplayFilmId) && n == this.together_fs2LastSentReplayIndex) {
-            return;
-        }
-        TogetherClientNetwork.sendReplaySelection(string, n);
-        this.together_fs2LastSentReplayFilmId = string;
-        this.together_fs2LastSentReplayIndex = n;
+        TogetherClientNetwork.sendReplaySelection(filmId, index);
+        this.together_fs2LastSentReplayFilmId = filmId;
+        this.together_fs2LastSentReplayIndex = index;
     }
 
     @Unique
     private void together_fs2ResetCursorBroadcastCache() {
-        this.together_fs2LastSelection = Collections.emptyList();
+        this.together_fs2LastSelection = List.of();
         this.together_fs2LastSelectionSent = 0L;
         this.together_fs2LastReplayCursor = Integer.MIN_VALUE;
-        this.together_fs2LastReplayCursorSent = 0L;
     }
 
     @Unique
-    private static UIKeyframeDopeSheet together_fs2GetDopeSheet(UIFilmPanel uIFilmPanel) {
-        UIKeyframeDopeSheet uIKeyframeDopeSheet;
-        if (!TogetherClientNetwork.isConnected() || uIFilmPanel.getData() == null || uIFilmPanel.replayEditor == null || uIFilmPanel.replayEditor.keyframeEditor == null || uIFilmPanel.replayEditor.keyframeEditor.view == null) {
-            return null;
-        }
-        IUIKeyframeGraph iUIKeyframeGraph = uIFilmPanel.replayEditor.keyframeEditor.view.getGraph();
-        return iUIKeyframeGraph instanceof UIKeyframeDopeSheet ? (uIKeyframeDopeSheet = (UIKeyframeDopeSheet)iUIKeyframeGraph) : null;
-    }
-
-    @Unique
-    private static List<Integer> together_fs2EncodeSelection(UIFilmPanel uIFilmPanel, UIKeyframeDopeSheet uIKeyframeDopeSheet) {
-        ArrayList<Integer> arrayList = new ArrayList<Integer>();
-        List list = uIKeyframeDopeSheet.getSheets();
-        for (int i = 0; i < list.size(); ++i) {
-            UIKeyframeSheet uIKeyframeSheet = (UIKeyframeSheet)list.get(i);
-            if (uIKeyframeSheet.selection == null || uIKeyframeSheet.selection.getIndices().isEmpty()) continue;
-            for (Integer n : uIKeyframeSheet.selection.getIndices()) {
-                int n2 = together_fs2AllSheetIndex(uIFilmPanel, list, i);
-                if (n2 < 0) continue;
-                arrayList.add(n2 << 16 | n & 0xFFFF);
+    private static List<Integer> together_fs2EncodeSelection(UIFilmPanel panel, UIKeyframeDopeSheet timeline) {
+        List<Integer> selection = new ArrayList<>();
+        List<UIKeyframeSheet> sheets = timeline.getSheets();
+        for (int row = 0; row < sheets.size(); row++) {
+            UIKeyframeSheet sheet = sheets.get(row);
+            if (sheet.selection == null || sheet.selection.getIndices().isEmpty()) continue;
+            int track = together_fs2AllSheetIndex(panel, sheets, row);
+            if (track < 0) continue;
+            // Pack the unfiltered track and the keyframe index into 16 bits each.
+            for (int index : sheet.selection.getIndices()) {
+                selection.add((track << 16) | (index & 0xFFFF));
             }
         }
-        return arrayList;
+        return selection;
     }
 
     @Unique
-    private static Map<Integer, Integer> together_fs2BuildHighlights(UIFilmPanel uIFilmPanel, UIKeyframeDopeSheet uIKeyframeDopeSheet) {
-        HashMap<Integer, Integer> hashMap = new HashMap<Integer, Integer>();
-        if (TogetherClientNetwork.playerCursors.isEmpty() || uIFilmPanel.getData() == null) {
-            return hashMap;
-        }
-        Replay replay = uIFilmPanel.replayEditor.getReplay();
-        int n3 = ReplayIndexes.identityReplayIndex(((Film)uIFilmPanel.getData()).replays.getList(), replay);
-        if (n3 < 0) {
-            return hashMap;
-        }
-        String string = ((Film)uIFilmPanel.getData()).getId();
-        Map<Integer, List<UUID>> map = TogetherClientNetwork.replaySelections.get(string);
-        List list = uIKeyframeDopeSheet.getSheets();
-        for (Map.Entry<UUID, TogetherClientNetwork.CursorPosition> entry : TogetherClientNetwork.playerCursors.entrySet()) {
-            Integer n4;
-            TogetherClientNetwork.CursorPosition cursorPosition = entry.getValue();
-            if (!CameraKeyframeSync.editorTypesMatch(CameraKeyframeSync.replayEditorType(uIFilmPanel.replayEditor), cursorPosition.editorType) || cursorPosition.selectedIndices.isEmpty() || !CameraKeyframeSync.shouldUseReplaySelectionFilter(map, n3, entry.getKey()) || (n4 = TogetherClientNetwork.playerColors.get(entry.getKey())) == null) continue;
-            int n5 = Colors.setA((int)(n4 | 0xFF000000), (float)0.55f);
-            for (Integer n6 : cursorPosition.selectedIndices) {
-                int n7 = together_fs2VisibleSheetIndex(uIFilmPanel, list, n6 >> 16 & 0xFFFF);
-                int n8 = n6 & 0xFFFF;
-                if (n7 < 0 || n7 >= list.size()) continue;
-                hashMap.merge(n7 << 16 | n8, n5, (n, n2) -> n2);
+    private static Map<Integer, Integer> together_fs2BuildHighlights(UIFilmPanel panel, UIKeyframeDopeSheet timeline) {
+        Map<Integer, Integer> highlights = new HashMap<>();
+        Film film = panel.getData();
+        if (TogetherClientNetwork.playerCursors.isEmpty() || film == null) return highlights;
+
+        int replayIndex = ReplayIndexes.identityReplayIndex(film.replays.getList(), PovEditorCompat.replay(panel));
+        if (replayIndex < 0) return highlights;
+
+        int editorType = PovEditorCompat.editorType(panel);
+        Map<Integer, List<UUID>> selections = TogetherClientNetwork.replaySelections.get(film.getId());
+        List<UIKeyframeSheet> sheets = timeline.getSheets();
+        for (var entry : TogetherClientNetwork.playerCursors.entrySet()) {
+            UUID player = entry.getKey();
+            TogetherClientNetwork.CursorPosition cursor = entry.getValue();
+            if (cursor.selectedIndices.isEmpty() || !CameraKeyframeSync.editorTypesMatch(editorType, cursor.editorType)
+                || !CameraKeyframeSync.shouldUseReplaySelectionFilter(selections, replayIndex, player)) continue;
+
+            Integer color = TogetherClientNetwork.playerColors.get(player);
+            if (color == null) continue;
+            int highlight = Colors.setA(color | 0xFF000000, 0.55F);
+            for (int selection : cursor.selectedIndices) {
+                int row = together_fs2VisibleSheetIndex(panel, sheets, selection >>> 16);
+                if (row < 0 || row >= sheets.size()) continue;
+                highlights.put((row << 16) | (selection & 0xFFFF), highlight);
             }
         }
-        return hashMap;
+        return highlights;
     }
 
     @Unique
-    private static float[] together_fs2TickRowFromKeyframes(UIFilmPanel uIFilmPanel, UIKeyframes uIKeyframes, UIKeyframeDopeSheet uIKeyframeDopeSheet, int n, int n2) {
-        float[] fArray;
-        if (uIKeyframes == null || uIKeyframeDopeSheet == null || uIKeyframes.graphArea != null && !uIKeyframes.graphArea.isInside(n, n2) || uIKeyframes.graphArea == null && !uIKeyframes.area.isInside(n, n2)) {
-            return null;
-        }
-        UIKeyframeSheet uIKeyframeSheet = uIKeyframeDopeSheet.getSheet(n2);
-        if (uIKeyframeSheet == null) {
-            return null;
-        }
-        List list = uIKeyframeDopeSheet.getSheets();
-        int n3 = list.indexOf(uIKeyframeSheet);
-        if (n3 < 0) {
-            return null;
-        }
-        int n4 = uIKeyframeDopeSheet.getDopeSheetY(n3);
-        float f = Math.max(0.0f, Math.min(0.999f, (float)(n2 - n4) / (float)uIKeyframeDopeSheet.getTrackHeight()));
-        int n5 = together_fs2AllSheetIndex(uIFilmPanel, list, n3);
-        if (n5 < 0) {
-            fArray = null;
-        } else {
-            float[] fArray2 = new float[2];
-            fArray2[0] = (float)uIKeyframes.fromGraphX(n);
-            fArray = fArray2;
-            fArray2[1] = (float)n5 + f;
-        }
-        return fArray;
+    private static float[] together_fs2TickRowFromKeyframes(UIFilmPanel panel, UIKeyframes view,
+                                                           UIKeyframeDopeSheet timeline, int mouseX, int mouseY) {
+        var area = view.graphArea == null ? view.area : view.graphArea;
+        if (!area.isInside(mouseX, mouseY)) return null;
+        UIKeyframeSheet sheet = timeline.getSheet(mouseY);
+        if (sheet == null) return null;
+
+        List<UIKeyframeSheet> sheets = timeline.getSheets();
+        int row = sheets.indexOf(sheet);
+        int track = together_fs2AllSheetIndex(panel, sheets, row);
+        if (track < 0) return null;
+        float offset = (mouseY - timeline.getDopeSheetY(row)) / (float) timeline.getTrackHeight();
+        return new float[]{(float) view.fromGraphX(mouseX), track + Math.max(0F, Math.min(0.999F, offset))};
     }
 
     @Unique
-    private static void together_fs2RenderRemoteCursors(UIFilmPanel uIFilmPanel, UIContext uIContext, UIKeyframeDopeSheet uIKeyframeDopeSheet) {
-        if (TogetherClientNetwork.playerCursors.isEmpty() || uIFilmPanel.getData() == null || uIFilmPanel.replayEditor == null || uIFilmPanel.replayEditor.keyframeEditor == null) {
-            return;
-        }
-        Replay replay = uIFilmPanel.replayEditor.getReplay();
-        int n = ReplayIndexes.identityReplayIndex(((Film)uIFilmPanel.getData()).replays.getList(), replay);
-        if (n < 0) {
-            return;
-        }
-        String string = ((Film)uIFilmPanel.getData()).getId();
-        Map<Integer, List<UUID>> map = TogetherClientNetwork.replaySelections.get(string);
-        int n2 = CameraKeyframeSync.replayEditorType(uIFilmPanel.replayEditor);
-        for (Map.Entry<UUID, TogetherClientNetwork.CursorPosition> entry : TogetherClientNetwork.playerCursors.entrySet()) {
-            float f;
-            int[] nArray;
-            int n3;
-            TogetherClientNetwork.CursorPosition cursorPosition = entry.getValue();
-            /* The local player's own head is the real mouse pointer BBS already draws; painting it
-             * as a remote one puts a second arrow on the sheet. */
-            if (CameraKeyframeSync.isLocalPlayer(entry.getKey()) || !CameraKeyframeSync.editorTypesMatch(n2, cursorPosition.editorType) || cursorPosition.currentTick < 0.0f || cursorPosition.currentRow < 0.0f || !CameraKeyframeSync.shouldUseReplaySelectionFilter(map, n, entry.getKey()) || (n3 = together_fs2VisibleSheetIndex(uIFilmPanel, uIKeyframeDopeSheet.getSheets(), (int)cursorPosition.currentRow)) < 0 || (nArray = CameraKeyframeSync.screenFromKeyframes(uIFilmPanel.replayEditor.keyframeEditor.view, uIKeyframeDopeSheet, cursorPosition.currentTick, f = (float)n3 + (cursorPosition.currentRow - (float)((int)cursorPosition.currentRow)))) == null) continue;
-            Integer n4 = TogetherClientNetwork.playerColors.get(entry.getKey());
-            int n5 = (n4 == null ? 0xFFFFFF : n4) | 0xFF000000;
-            uIContext.batcher.icon(Icons.CURSOR, n5, (float)nArray[0], (float)nArray[1]);
+    private static void together_fs2RenderRemoteCursors(UIFilmPanel panel, UIContext context,
+                                                       UIKeyframeDopeSheet timeline, UIKeyframes view) {
+        Film film = panel.getData();
+        if (TogetherClientNetwork.playerCursors.isEmpty() || film == null) return;
+
+        int replayIndex = ReplayIndexes.identityReplayIndex(film.replays.getList(), PovEditorCompat.replay(panel));
+        if (replayIndex < 0) return;
+
+        Map<Integer, List<UUID>> selections = TogetherClientNetwork.replaySelections.get(film.getId());
+        int editorType = PovEditorCompat.editorType(panel);
+        List<UIKeyframeSheet> sheets = timeline.getSheets();
+        for (var entry : TogetherClientNetwork.playerCursors.entrySet()) {
+            UUID player = entry.getKey();
+            TogetherClientNetwork.CursorPosition cursor = entry.getValue();
+            if (CameraKeyframeSync.isLocalPlayer(player) || cursor.currentTick < 0F || cursor.currentRow < 0F
+                || !CameraKeyframeSync.editorTypesMatch(editorType, cursor.editorType)
+                || !CameraKeyframeSync.shouldUseReplaySelectionFilter(selections, replayIndex, player)) continue;
+
+            int track = (int) cursor.currentRow;
+            int row = together_fs2VisibleSheetIndex(panel, sheets, track);
+            if (row < 0) continue;
+            float offset = cursor.currentRow - track;
+            int[] position = CameraKeyframeSync.screenFromKeyframes(view, timeline, cursor.currentTick, row + offset);
+            if (position == null) continue;
+
+            int color = TogetherClientNetwork.playerColors.getOrDefault(player, 0xFFFFFF) | 0xFF000000;
+            context.batcher.icon(Icons.CURSOR, color, position[0], position[1]);
         }
     }
 
     @Unique
-    private static int together_fs2VisibleSheetIndex(UIFilmPanel uIFilmPanel, List<UIKeyframeSheet> list, int n) {
-        if (n < 0) {
-            return -1;
+    private static int together_fs2VisibleSheetIndex(UIFilmPanel panel, List<UIKeyframeSheet> sheets, int track) {
+        if (track < 0) return -1;
+        if (PovEditorCompat.editorType(panel) == PovEditorCompat.EDITOR) {
+            return PovEditorCompat.visible(sheets, track);
         }
-        Object object = uIFilmPanel.replayEditor;
-        if (!(object instanceof ITogetherReplaysEditor)) {
-            return n;
-        }
-        ITogetherReplaysEditor iTogetherReplaysEditor = (ITogetherReplaysEditor)object;
-        List<String> allIds = iTogetherReplaysEditor.together_getAllSheetIds();
-        if (allIds == null || n >= allIds.size()) {
-            return n;
-        }
-        String string = allIds.get(n);
-        for (int i = 0; i < list.size(); ++i) {
-            if (!string.equals(together_fs2SheetKey(list.get(i)))) continue;
-            return i;
+        if (!(panel.replayEditor instanceof ITogetherReplaysEditor editor)) return track;
+        List<String> allIds = editor.together_getAllSheetIds();
+        if (allIds == null || track >= allIds.size()) return -1;
+        String key = allIds.get(track);
+        for (int row = 0; row < sheets.size(); row++) {
+            if (key.equals(ITogetherReplaysEditor.sheetKey(sheets.get(row)))) return row;
         }
         return -1;
     }
 
     @Unique
-    private static int together_fs2AllSheetIndex(UIFilmPanel uIFilmPanel, List<UIKeyframeSheet> list, int n) {
-        if (n < 0 || n >= list.size()) {
-            return -1;
+    private static int together_fs2AllSheetIndex(UIFilmPanel panel, List<UIKeyframeSheet> sheets, int row) {
+        if (row < 0 || row >= sheets.size()) return -1;
+        if (PovEditorCompat.editorType(panel) == PovEditorCompat.EDITOR) {
+            int track = PovEditorCompat.track(sheets.get(row));
+            return PovEditorCompat.visible(sheets, track) == row ? track : -1;
         }
-        Object object = uIFilmPanel.replayEditor;
-        if (!(object instanceof ITogetherReplaysEditor)) {
-            return n;
-        }
-        ITogetherReplaysEditor iTogetherReplaysEditor = (ITogetherReplaysEditor)object;
-        List<String> allIds2 = iTogetherReplaysEditor.together_getAllSheetIds();
-        if (allIds2 == null) {
-            return n;
-        }
-        int n2 = allIds2.indexOf(together_fs2SheetKey(list.get(n)));
-        return n2 < 0 ? n : n2;
-    }
-
-    @Unique
-    private static String together_fs2SheetKey(UIKeyframeSheet uIKeyframeSheet) {
-        if (uIKeyframeSheet == null) {
-            return "";
-        }
-        String string = "";
-        try {
-            string = uIKeyframeSheet.title == null ? "" : uIKeyframeSheet.title.get();
-        }
-        catch (Exception exception) {
-
-        }
-        return uIKeyframeSheet.id + "\u0002" + string + "\u0002" + uIKeyframeSheet.isBoneTrack;
+        if (!(panel.replayEditor instanceof ITogetherReplaysEditor editor)) return row;
+        List<String> allIds = editor.together_getAllSheetIds();
+        return allIds == null ? row : allIds.indexOf(ITogetherReplaysEditor.sheetKey(sheets.get(row)));
     }
 }

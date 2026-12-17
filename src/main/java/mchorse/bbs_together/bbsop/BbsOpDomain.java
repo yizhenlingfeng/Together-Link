@@ -22,7 +22,31 @@ public enum BbsOpDomain
     MODEL_EDITOR("model_editor"),
     TEXTURES("textures"),
     AUDIO("audio"),
+    VIDEO("video"),
+    FONTS("fonts"),
+    STRUCTURES("structures"),
+    FORM_CATEGORIES("form_categories"),
+    OTHER_ASSETS("other_assets"),
     UPLOAD("upload");
+
+    public static BbsOpDomain assetDomain(String path)
+    {
+        int slash = path.indexOf('/');
+        if (slash < 0) return OTHER_ASSETS;
+
+        return switch (path.substring(0, slash).toLowerCase(java.util.Locale.ROOT))
+        {
+            case "models" -> MODEL_EDITOR;
+            case "textures" -> TEXTURES;
+            case "audio" -> AUDIO;
+            case "particles" -> PARTICLES;
+            case "video", "videos" -> VIDEO;
+            case "fonts" -> FONTS;
+            case "structures" -> STRUCTURES;
+            case "form_categories" -> FORM_CATEGORIES;
+            default -> OTHER_ASSETS;
+        };
+    }
 
     /** Stable id used on the wire, in persistence and in i18n keys. */
     public final String id;

@@ -12,6 +12,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.network.PacketByteBuf;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -94,17 +95,26 @@ public final class FilmTransferClient {
             && request.film.equals(offer.film()) && request.copy == (offer.purpose() == FilmTransferOffer.Purpose.COPY);
     }
 
-    static TransferConsentUi.Prompt promptFor(FilmTransferOffer.Purpose purpose) {
-        // Only user-initiated transfers carry a request ID. The commit pane refreshes in the background.
-        return purpose.hasRequest() ? TransferConsentUi.Prompt.ALWAYS : TransferConsentUi.Prompt.CHANGE_NOTIFICATION;
-    }
-
     private static void review(TogetherClientConsent.Session session, FilmTransferOffer offer) {
         if (!isCurrent(session, offer) || offer.bytes() <= 0 || offer.bytes() > FilmTransferOffer.MAX_BYTES
             || !offer.digest().matches("[a-f0-9]{64}")) return;
         Download transfer = new Download(session, offer);
         if (DOWNLOADS.putIfAbsent(offer.id(), transfer) != null) return;
 
+        String key = key(offer.id());
+        IKey title = TransferConsentUi.text("film_" + offer.purpose().name().toLowerCase(java.util.Locale.ROOT));
+        TransferConsentUi.offer(key, title, () -> details(offer), () -> {
+            if (DOWNLOADS.get(offer.id()) != transfer || !isCurrent(session, offer)) return;
+            transfer.approved = true;
+            decide(offer, true);
+        }, () -> discard(transfer));
+        // The picking room is itself an overlay, outside the dashboard.
+        if (offer.purpose() == FilmTransferOffer.Purpose.COOP && UIScreen.getCurrentMenu() instanceof UICoopRoomMenu menu) {
+            TransferConsentUi.showPrompt(menu.context, key);
+        }
+    }
+
+    private static List<IKey> details(FilmTransferOffer offer) {
         var details = new ArrayList<IKey>();
         details.add(TransferConsentUi.text("source_server").format(TransferConsentUi.serverAddress()));
         details.add(TransferConsentUi.text("film_name").format(offer.film()));
@@ -116,18 +126,7 @@ public final class FilmTransferClient {
             || offer.purpose() == FilmTransferOffer.Purpose.CHECKOUT || offer.purpose() == FilmTransferOffer.Purpose.COOP) {
             details.add(TransferConsentUi.text("film_replace"));
         }
-        String key = key(offer.id());
-        IKey title = TransferConsentUi.text("film_" + offer.purpose().name().toLowerCase(java.util.Locale.ROOT));
-        TransferConsentUi.offer(key, title, details, promptFor(offer.purpose()),
-            () -> {
-                if (DOWNLOADS.get(offer.id()) != transfer || !isCurrent(session, offer)) return;
-                transfer.approved = true;
-                decide(offer, true);
-            }, () -> discard(transfer));
-        // The picking room is itself an overlay and does not render the dashboard's review queue.
-        if (offer.purpose() == FilmTransferOffer.Purpose.COOP && UIScreen.getCurrentMenu() instanceof UICoopRoomMenu menu) {
-            TransferConsentUi.showPending(menu.context, key);
-        }
+        return details;
     }
 
     private static void discard(Download transfer) {
@@ -185,11 +184,16 @@ public final class FilmTransferClient {
             // Invalid encoded content must never be applied.
         }
         MapType parsed = data;
+        var references = parsed != null && transfer.offer.purpose().isOpen()
+            ? FilmAssets.references(parsed) : java.util.Map.<String, String>of();
         client.execute(() -> {
             if (!transfer.active()) return;
             if (parsed == null) {
                 discard(transfer);
             } else if (DOWNLOADS.remove(transfer.offer.id(), transfer)) {
+                if (transfer.offer.purpose().isOpen() && isCurrent(transfer.session, transfer.offer)) {
+                    FilmAssets.review(transfer.session, transfer.offer.film(), references);
+                }
                 apply(transfer.session, transfer.offer, parsed);
             }
         });
@@ -204,6 +208,11 @@ public final class FilmTransferClient {
 
     private static void apply(TogetherClientConsent.Session session, FilmTransferOffer offer, MapType data) {
         if (!isCurrent(session, offer)) return;
+        var player = MinecraftClient.getInstance().player;
+        if (player != null && !net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("bbs_pov")
+            && mchorse.bbs_together.PovData.containsPov(data)) {
+            player.sendMessage(net.minecraft.text.Text.translatable("bbs_together.consent.pov_missing", offer.film()), false);
+        }
         if (offer.purpose() == FilmTransferOffer.Purpose.COOP) {
             CoopClient.prepareFilm(offer, data);
         } else if (offer.purpose().isOpen()) {

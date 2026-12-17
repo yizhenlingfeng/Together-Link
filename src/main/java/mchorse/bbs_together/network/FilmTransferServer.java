@@ -6,6 +6,7 @@ import mchorse.bbs_mod.utils.PermissionUtils;
 import mchorse.bbs_together.compat.PlayerCompat;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 import net.minecraft.network.PacketByteBuf;
+import net.minecraft.text.Text;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 
@@ -98,6 +99,8 @@ public final class FilmTransferServer {
 
         byte[] payload = PacketCompression.encode(DataStorageUtils.writeToBytes(data));
         if (payload.length == 0 || payload.length > FilmTransferOffer.MAX_BYTES) {
+            player.sendMessage(Text.translatable("bbs_together.consent.film_too_large", film,
+                FilmTransferOffer.MAX_BYTES / (1024 * 1024)), false);
             if (request != null) cancel(player, request, true);
             return;
         }
@@ -115,7 +118,9 @@ public final class FilmTransferServer {
             cancel(player, pending.offer.id(), false);
         }
         long pendingBytes = PENDING.values().stream().mapToLong(pending -> pending.offer.bytes()).sum();
-        if (PENDING.size() >= MAX_PENDING || pendingBytes + payload.length > MAX_PENDING_BYTES) {
+        long own = PENDING.values().stream().filter(pending -> pending.player == player).count();
+        if (own >= MAX_PENDING / 2 || PENDING.size() >= MAX_PENDING || pendingBytes + payload.length > MAX_PENDING_BYTES) {
+            player.sendMessage(Text.translatable("bbs_together.consent.film_queue_full", film), false);
             if (request != null) cancel(player, request, true);
             return;
         }

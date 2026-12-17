@@ -261,7 +261,7 @@ public final class FilmCommitStore
     {
         File[] children = folder == null ? null : folder.listFiles();
 
-        return children != null && children.length > 0;
+        return folder != null && folder.exists() && (children == null || children.length > 0);
     }
 
     private static void load(Store store)
@@ -1253,64 +1253,40 @@ public final class FilmCommitStore
         }
     }
 
-    /**
-     * Move a film's history folder after BBS renamed the film. The caller is responsible for
-     * the main film file; this only keeps the per-film sidecar and its cached store in sync.
-     */
-    public static synchronized void renameFilm(String oldId, String newId)
+    /** Check the destination before BBS moves the film. Migrate legacy history under
+     * the source first so a folder rename also moves all of its branch workspaces. */
+    public static synchronized boolean prepareRename(String oldId, String newId)
     {
-        if (oldId == null || newId == null || oldId.isEmpty() || newId.isEmpty() || oldId.equals(newId))
+        File target = FilmFolders.togetherFolder(newId);
+        if (target == null || hasEntries(target) || hasEntries(FilmFolders.legacyFolder(newId)))
         {
-            return;
+            return false;
         }
 
+        File legacy = FilmFolders.legacyFolder(oldId);
+        if (hasEntries(legacy))
+        {
+            get(oldId);
+            if (hasEntries(legacy)) return false;
+        }
+        return true;
+    }
+
+    /** A folder rename already moved the sidecar along with the film. */
+    public static synchronized boolean renameFilm(String oldId, String newId, boolean folderMoved)
+    {
         File from = FilmFolders.togetherFolder(oldId);
         File to = FilmFolders.togetherFolder(newId);
+        if (from == null || to == null || oldId.equals(newId)) return false;
 
-        if (to == null)
+        if (!folderMoved)
         {
-            return;
-        }
-
-        if (from != null && from.isDirectory())
-        {
-            if (hasEntries(to))
+            if (hasEntries(to)) return false;
+            if (from.isDirectory())
             {
-                /* Never overwrite another film's history because BBS allowed a rename to it. */
-                LOGGER.warn("[BBSTogether] Film commit folder already exists for " + newId + "; leaving " + oldId + " untouched");
-
-                return;
-            }
-
-            FilmFolders.deleteRecursively(to);
-
-            if (!FilmFolders.move(from, to))
-            {
-                return;
-            }
-
-            FilmFolders.deleteEmptyParents(from, FilmFolders.sidecarFolder(oldId));
-        }
-        else
-        {
-            /* The old tree may still be the legacy one if it was never opened after upgrading. */
-            File legacy = FilmFolders.legacyFolder(oldId);
-
-            if (legacy != null && legacy.isDirectory())
-            {
-                if (hasEntries(to))
-                {
-                    LOGGER.warn("[BBSTogether] Film commit folder already exists for " + newId + "; leaving " + oldId + " untouched");
-
-                    return;
-                }
-
-                FilmFolders.deleteRecursively(to);
-
-                if (FilmFolders.move(legacy, to))
-                {
-                    FilmFolders.deleteEmptyParents(legacy, filmRoot());
-                }
+                if (to.exists() && !to.delete()) return false;
+                if (!FilmFolders.move(from, to)) return false;
+                FilmFolders.deleteEmptyParents(from, FilmFolders.sidecarFolder(oldId));
             }
         }
 
@@ -1339,6 +1315,7 @@ public final class FilmCommitStore
             /* Force a reload from the moved folder next time it is opened */
             STORES.remove(newId);
         }
+        return true;
     }
 
     /* Helpers */

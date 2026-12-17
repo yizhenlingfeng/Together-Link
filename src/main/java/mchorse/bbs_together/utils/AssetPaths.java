@@ -8,6 +8,7 @@ import java.nio.file.Path;
  * Resolves network paths under the asset root and excludes staging files from sync.
  */
 public final class AssetPaths {
+    public static final int MAX_PATH = 1024;
     private AssetPaths() {}
 
     /** @return true for the transient slice files of an in-progress transfer. */
@@ -59,7 +60,7 @@ public final class AssetPaths {
 
     /** Validate a wire asset path without touching the filesystem. */
     private static boolean isSafeRelative(String relativePath) {
-        if (relativePath == null || relativePath.isEmpty() || relativePath.length() > 1024) {
+        if (relativePath == null || relativePath.isEmpty() || relativePath.length() > MAX_PATH) {
             return false;
         }
 
@@ -81,7 +82,11 @@ public final class AssetPaths {
 
     /** @return true for a path that may be published in a manifest (no temps, no escapes). */
     public static boolean isPublishable(String relativePath) {
-        return isSafeRelative(relativePath) && !isTransferTemp(relativePath);
+        if (!isSafeRelative(relativePath)) return false;
+        String lower = relativePath.toLowerCase(java.util.Locale.ROOT);
+        if (lower.startsWith(".") || lower.contains("/.") || isTransferTemp(lower)) return false;
+        return !lower.endsWith("~") && !lower.endsWith(".tmp") && !lower.endsWith(".bak")
+            && !lower.endsWith(".old") && !lower.endsWith(".backup");
     }
 
     /** Resolve and return a regular file, or null when the path is unsafe/missing/not a file. */

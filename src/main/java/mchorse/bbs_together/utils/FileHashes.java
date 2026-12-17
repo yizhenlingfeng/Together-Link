@@ -13,18 +13,7 @@ public final class FileHashes
 
     private FileHashes() {}
 
-    /** Lower-case hex SHA-1 of {@code file}, or {@code null} when it cannot be read. */
-    public static String sha1(Path file)
-    {
-        return digest(file, "SHA-1");
-    }
-
     public static String sha256(Path file)
-    {
-        return digest(file, "SHA-256");
-    }
-
-    private static String digest(Path file, String algorithm)
     {
         if (file == null)
         {
@@ -33,7 +22,7 @@ public final class FileHashes
 
         try (InputStream in = Files.newInputStream(file))
         {
-            MessageDigest digest = MessageDigest.getInstance(algorithm);
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
             byte[] buffer = new byte[BUFFER_SIZE];
             int read;
 
