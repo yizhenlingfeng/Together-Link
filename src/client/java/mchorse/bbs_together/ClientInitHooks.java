@@ -1,21 +1,18 @@
 package mchorse.bbs_together;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import mchorse.bbs_mod.l10n.keys.IKey;
 import mchorse.bbs_mod.settings.ui.UIValueFactory;
 import mchorse.bbs_mod.settings.ui.UIValueMap;
-import mchorse.bbs_mod.settings.values.base.BaseValue;
+import mchorse.bbs_mod.settings.values.numeric.ValueBoolean;
 import mchorse.bbs_mod.ui.UIKeys;
 import mchorse.bbs_mod.ui.framework.UIContext;
-import mchorse.bbs_mod.ui.framework.elements.UIElement;
 import mchorse.bbs_mod.ui.framework.elements.buttons.UIIcon;
-import mchorse.bbs_mod.ui.framework.elements.context.UIContextMenu;
+import mchorse.bbs_mod.ui.framework.elements.buttons.UIToggle;
 import mchorse.bbs_mod.ui.framework.elements.context.UIInterpolationContextMenu;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.shapes.IKeyframeShapeRenderer;
 import mchorse.bbs_mod.ui.framework.elements.input.keyframes.shapes.KeyframeShapeRenderers;
-import mchorse.bbs_mod.ui.framework.tooltips.ITooltip;
 import mchorse.bbs_mod.ui.framework.tooltips.InterpolationTooltip;
 import mchorse.bbs_mod.ui.utils.icons.Icon;
 import mchorse.bbs_mod.ui.utils.icons.Icons;
@@ -23,8 +20,11 @@ import mchorse.bbs_mod.utils.interps.IInterp;
 import mchorse.bbs_mod.utils.interps.Interpolation;
 import mchorse.bbs_mod.utils.interps.Interpolations;
 import mchorse.bbs_mod.utils.keyframes.KeyframeShape;
+import mchorse.bbs_together.values.ValueAssetSync;
+import mchorse.bbs_together.values.ValueConsent;
 import mchorse.bbs_together.values.ValueKeyframeInterpolation;
 import mchorse.bbs_together.values.ValueKeyframeShape;
+import net.minecraft.client.MinecraftClient;
 
 public class ClientInitHooks {
     private static boolean registered;
@@ -34,79 +34,94 @@ public class ClientInitHooks {
             return;
         }
         registered = true;
-        UIValueMap.register(ValueKeyframeShape.class, (valueKeyframeShape, uIElement) -> {
-            UIIcon uIIcon2 = new UIIcon(() -> ClientInitHooks.shapeIcon((Integer)valueKeyframeShape.get()), uIIcon -> {
-                UIContext context = uIIcon.getContext();
+        UIValueMap.register(ValueConsent.class, (option, ui) -> {
+            var toggle = UIValueFactory.booleanUI(option, null);
+            toggle.resetFlex();
+            // The dashboard reuses its settings panel after edits in the consent dialog.
+            toggle.valueBinding(() -> toggle.setValue(option.get()));
+            return List.of(toggle);
+        });
+        UIValueMap.register(ValueAssetSync.class, (option, ui) -> {
+            UIToggle toggle = assetSyncToggle(option);
+            toggle.resetFlex();
+            return List.of(toggle);
+        });
+        UIValueMap.register(ValueKeyframeShape.class, (option, ui) -> {
+            UIIcon icon = new UIIcon(() -> shapeIcon(option.get()), button -> {
+                UIContext context = button.getContext();
+                if (context == null) return;
 
-                /* Outside the tree (a settings row that has been rebuilt) there is no menu to open. */
-                if (context == null) {
-                    return;
-                }
-
-                context.replaceContextMenu(contextMenuManager -> {
-                    KeyframeShape keyframeShape = ClientInitHooks.shapeAt((Integer)valueKeyframeShape.get());
-                    for (KeyframeShape keyframeShape2 : KeyframeShape.values()) {
-                        IKeyframeShapeRenderer iKeyframeShapeRenderer = (IKeyframeShapeRenderer)KeyframeShapeRenderers.SHAPES.get(keyframeShape2);
-                        if (iKeyframeShapeRenderer == null) continue;
-                        contextMenuManager.action(iKeyframeShapeRenderer.getIcon(), iKeyframeShapeRenderer.getLabel(), keyframeShape2 == keyframeShape, () -> valueKeyframeShape.set(keyframeShape2.ordinal()));
+                context.replaceContextMenu(menu -> {
+                    KeyframeShape selected = shapeAt(option.get());
+                    for (KeyframeShape shape : KeyframeShape.values()) {
+                        IKeyframeShapeRenderer renderer = KeyframeShapeRenderers.SHAPES.get(shape);
+                        if (renderer == null) continue;
+                        menu.action(renderer.getIcon(), renderer.getLabel(), shape == selected, () -> option.set(shape.ordinal()));
                     }
                 });
             });
-            uIIcon2.tooltip(ClientInitHooks.shapeLabel((Integer)valueKeyframeShape.get()));
-            return Arrays.asList(UIValueFactory.column((UIElement)uIIcon2, (BaseValue)valueKeyframeShape));
+            icon.tooltip(shapeLabel(option.get()));
+            return List.of(UIValueFactory.column(icon, option));
         });
-        UIValueMap.register(ValueKeyframeInterpolation.class, (valueKeyframeInterpolation, uIElement) -> {
-            UIIcon uIIcon2 = new UIIcon(() -> ClientInitHooks.interpolationIcon((Integer)valueKeyframeInterpolation.get()), uIIcon -> {
-                UIContext context = uIIcon.getContext();
+        UIValueMap.register(ValueKeyframeInterpolation.class, (option, ui) -> {
+            UIIcon icon = new UIIcon(() -> interpolationIcon(option.get()), button -> {
+                UIContext context = button.getContext();
+                if (context == null) return;
 
-                if (context == null) {
-                    return;
-                }
-
-                Interpolation interpolation = new Interpolation("default_interpolation_picker", Interpolations.MAP, ClientInitHooks.interpolationAt((Integer)valueKeyframeInterpolation.get()));
-                context.replaceContextMenu((UIContextMenu)new UIInterpolationContextMenu(interpolation).callback(() -> valueKeyframeInterpolation.set(ClientInitHooks.interpolationIndex(interpolation.getInterp()))));
+                Interpolation interpolation = new Interpolation("default_interpolation_picker",
+                    Interpolations.MAP, interpolationAt(option.get()));
+                context.replaceContextMenu(new UIInterpolationContextMenu(interpolation)
+                    .callback(() -> option.set(interpolationIndex(interpolation.getInterp()))));
             });
-            uIIcon2.tooltip((ITooltip)new InterpolationTooltip(0.0f, 0.5f, () -> ClientInitHooks.interpolationAt((Integer)valueKeyframeInterpolation.get())));
-            return Arrays.asList(UIValueFactory.column((UIElement)uIIcon2, (BaseValue)valueKeyframeInterpolation));
+            icon.tooltip(new InterpolationTooltip(0F, 0.5F, () -> interpolationAt(option.get())));
+            return List.of(UIValueFactory.column(icon, option));
         });
     }
 
-    private static KeyframeShape shapeAt(int n) {
-        KeyframeShape[] keyframeShapeArray = KeyframeShape.values();
-        return n >= 0 && n < keyframeShapeArray.length ? keyframeShapeArray[n] : KeyframeShape.SQUARE;
+    public static UIToggle assetSyncToggle(ValueBoolean option) {
+        UIToggle toggle = UIValueFactory.booleanUI(option, null);
+        // Hide the saved transfer preferences in a private world without overwriting them.
+        Runnable refresh = () -> {
+            boolean enabled = option == TogetherSettings.assetSyncReceive
+                || !MinecraftClient.getInstance().isConnectedToLocalServer();
+            toggle.setEnabled(enabled);
+            toggle.setValue(enabled && option.get());
+        };
+        refresh.run();
+        toggle.valueBinding(refresh);
+        return toggle;
     }
 
-    private static Icon shapeIcon(int n) {
-        IKeyframeShapeRenderer iKeyframeShapeRenderer = (IKeyframeShapeRenderer)KeyframeShapeRenderers.SHAPES.get(ClientInitHooks.shapeAt(n));
-        return iKeyframeShapeRenderer != null ? iKeyframeShapeRenderer.getIcon() : Icons.SHAPES;
+    private static KeyframeShape shapeAt(int index) {
+        KeyframeShape[] shapes = KeyframeShape.values();
+        return index >= 0 && index < shapes.length ? shapes[index] : KeyframeShape.SQUARE;
     }
 
-    private static IKey shapeLabel(int n) {
-        IKeyframeShapeRenderer iKeyframeShapeRenderer = (IKeyframeShapeRenderer)KeyframeShapeRenderers.SHAPES.get(ClientInitHooks.shapeAt(n));
-        return iKeyframeShapeRenderer != null ? iKeyframeShapeRenderer.getLabel() : UIKeys.KEYFRAMES_SHAPES_SQUARE;
+    private static Icon shapeIcon(int index) {
+        IKeyframeShapeRenderer renderer = KeyframeShapeRenderers.SHAPES.get(shapeAt(index));
+        return renderer != null ? renderer.getIcon() : Icons.SHAPES;
+    }
+
+    private static IKey shapeLabel(int index) {
+        IKeyframeShapeRenderer renderer = KeyframeShapeRenderers.SHAPES.get(shapeAt(index));
+        return renderer != null ? renderer.getLabel() : UIKeys.KEYFRAMES_SHAPES_SQUARE;
     }
 
     private static List<IInterp> interpolations() {
-        return new ArrayList<IInterp>(Interpolations.MAP.values());
+        return new ArrayList<>(Interpolations.MAP.values());
     }
 
-    private static IInterp interpolationAt(int n) {
+    private static IInterp interpolationAt(int index) {
         List<IInterp> list = ClientInitHooks.interpolations();
-        return n >= 0 && n < list.size() ? list.get(n) : Interpolations.LINEAR;
+        return index >= 0 && index < list.size() ? list.get(index) : Interpolations.LINEAR;
     }
 
-    private static Icon interpolationIcon(int n) {
-        return ClientInitHooks.interpolationIcon(ClientInitHooks.interpolationAt(n));
+    private static Icon interpolationIcon(int index) {
+        return UIInterpolationContextMenu.INTERP_ICON_MAP.getOrDefault(interpolationAt(index), Icons.INTERP_LINEAR);
     }
 
-    private static Icon interpolationIcon(IInterp iInterp) {
-        return UIInterpolationContextMenu.INTERP_ICON_MAP.getOrDefault(iInterp, Icons.INTERP_LINEAR);
-    }
-
-    private static int interpolationIndex(IInterp iInterp) {
-        List<IInterp> list = ClientInitHooks.interpolations();
-        int n = list.indexOf(iInterp);
-        return n < 0 ? 0 : n;
+    private static int interpolationIndex(IInterp interpolation) {
+        return Math.max(0, interpolations().indexOf(interpolation));
     }
 }
 

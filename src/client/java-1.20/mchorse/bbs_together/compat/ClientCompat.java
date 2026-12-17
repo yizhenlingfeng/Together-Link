@@ -1,11 +1,14 @@
 package mchorse.bbs_together.compat;
 
+import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.network.PlayerListEntry;
 import net.minecraft.util.Identifier;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.function.Consumer;
 
 /**
  * Bridges the few client APIs that differ between Minecraft 1.20.1 and 1.20.4.
@@ -44,6 +47,11 @@ public final class ClientCompat
 
     private ClientCompat()
     {}
+
+    public static void registerHud(Consumer<DrawContext> render)
+    {
+        HudRenderCallback.EVENT.register((context, ticks) -> render.accept(context));
+    }
 
     /** The current frame delta, in ticks. */
     public static float frameDelta(MinecraftClient client)

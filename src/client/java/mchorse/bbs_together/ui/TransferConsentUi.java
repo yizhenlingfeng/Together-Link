@@ -2,26 +2,32 @@ package mchorse.bbs_together.ui;
 
 import mchorse.bbs_mod.l10n.L10n;
 import mchorse.bbs_mod.l10n.keys.IKey;
+import mchorse.bbs_mod.settings.values.numeric.ValueBoolean;
+import mchorse.bbs_mod.ui.framework.UIBaseMenu;
 import mchorse.bbs_mod.ui.framework.UIContext;
+import mchorse.bbs_mod.ui.framework.UIScreen;
 import mchorse.bbs_mod.ui.framework.elements.UIElement;
 import mchorse.bbs_mod.ui.framework.elements.UIScrollView;
 import mchorse.bbs_mod.ui.framework.elements.buttons.UIButton;
+import mchorse.bbs_mod.ui.framework.elements.buttons.UIIcon;
 import mchorse.bbs_mod.ui.framework.elements.buttons.UIToggle;
 import mchorse.bbs_mod.ui.framework.elements.overlay.UIOverlay;
 import mchorse.bbs_mod.ui.framework.elements.overlay.UIOverlayPanel;
 import mchorse.bbs_mod.ui.framework.elements.utils.UIText;
 import mchorse.bbs_mod.ui.utils.UI;
+import mchorse.bbs_mod.ui.utils.icons.Icons;
+import mchorse.bbs_mod.utils.Direction;
+import mchorse.bbs_mod.utils.colors.Colors;
+import mchorse.bbs_together.TogetherSettings;
 import mchorse.bbs_together.network.TogetherClientConsent;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayNetworkHandler;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Consumer;
 
-/** BBS dashboard controls for enabling Together and reviewing each proposed transfer. */
+/** Connection consent and dashboard controls for reviewing each proposed transfer. */
 public final class TransferConsentUi {
     private static final Map<String, Review> PENDING = new LinkedHashMap<>();
 
@@ -42,15 +48,25 @@ public final class TransferConsentUi {
         PENDING.remove(key);
     }
 
-    public static void firstOpen(UIContext context) {
-        if (TogetherClientConsent.firstPrompt()) {
-            openControls(context);
+    public static void promptOnJoin(MinecraftClient client) {
+        // Opening to LAN reuses the play connection, so JOIN alone misses the host.
+        if (client.world != null && client.player != null && client.currentScreen == null
+            && client.getOverlay() == null && TogetherClientConsent.shouldPrompt()) {
+            UIScreen.open(new ConsentMenu());
         }
     }
 
     public static void openControls(UIContext context) {
-        ClientPlayNetworkHandler connection = MinecraftClient.getInstance().getNetworkHandler();
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.isConnectedToLocalServer()) return;
+
+        ClientPlayNetworkHandler connection = client.getNetworkHandler();
         ConsentPanel panel = new ConsentPanel(text("title"));
+        if (context.menu instanceof ConsentMenu menu) {
+            panel.onClose(event -> {
+                if (UIScreen.getCurrentMenu() == menu) menu.closeThisMenu();
+            });
+        }
 
         if (!TogetherClientConsent.available()) {
             panel.line(text("unavailable"));
@@ -58,14 +74,15 @@ public final class TransferConsentUi {
         } else if (TogetherClientConsent.requested()) {
             panel.line(text(TogetherClientConsent.session() == null ? "enabling" : "enabled"));
             panel.buttons(new UIButton(text("revoke"), b -> {
-                if (MinecraftClient.getInstance().getNetworkHandler() == connection) {
+                if (client.getNetworkHandler() == connection) {
                     TogetherClientConsent.revoke();
                 }
                 panel.close();
             }), new UIButton(text("close"), b -> panel.close()));
         } else {
+            TogetherClientConsent.markPrompted();
             addOptInControls(panel, () -> {
-                if (MinecraftClient.getInstance().getNetworkHandler() == connection) {
+                if (client.getNetworkHandler() == connection) {
                     TogetherClientConsent.enable();
                 }
             });
@@ -73,38 +90,65 @@ public final class TransferConsentUi {
         panel.open(context);
     }
 
+    private static final class ConsentMenu extends UIBaseMenu {
+        @Override
+        public void onOpen(UIBaseMenu oldMenu) {
+            super.onOpen(oldMenu);
+            openControls(this.context);
+        }
+
+        @Override
+        public boolean canPause() {
+            return false;
+        }
+
+        @Override
+        public boolean canHideHUD() {
+            return false;
+        }
+    }
+
     private static void addOptInControls(ConsentPanel panel, Runnable optIn) {
         panel.line(text("intro"));
         panel.line(text("downloads"));
         panel.line(text("uploads"));
         panel.line(text("duration"));
-        List<UIToggle> boxes = new ArrayList<>();
         UIButton enable = new UIButton(text("enable"), b -> {
-            if (boxes.stream().allMatch(UIToggle::getValue)) {
+            if (TogetherSettings.hasRequiredConsent()) {
                 optIn.run();
                 panel.close();
             }
         });
-        enable.setEnabled(false);
-        for (String key : List.of("accept_edits", "accept_downloads", "accept_uploads")) {
-            UIToggle box = new ConsentToggle(text(key),
-                b -> enable.setEnabled(boxes.stream().allMatch(UIToggle::getValue)));
-            boxes.add(box);
-            panel.addRow(box);
+        enable.setEnabled(TogetherSettings.hasRequiredConsent());
+        for (ValueBoolean option : TogetherSettings.consentOptions()) {
+            panel.addRow(new ConsentToggle(option, enable));
         }
         panel.buttons(enable, new UIButton(text("decline"), b -> panel.close()));
     }
 
+    public enum Prompt { ALWAYS, CHANGE_NOTIFICATION }
+
     public static void offer(String key, IKey title, List<IKey> details, Runnable approve, Runnable decline) {
-        Review previous = PENDING.put(key, new Review(title, List.copyOf(details), approve, decline));
+        offer(key, title, details, Prompt.ALWAYS, approve, decline);
+    }
+
+    public static void offer(String key, IKey title, List<IKey> details, Prompt prompt, Runnable approve, Runnable decline) {
+        Review previous = PENDING.put(key, new Review(title, details, prompt, approve, decline));
         if (previous != null) {
             previous.decline.run();
         }
     }
 
+    public static void mutePendingChanges() {
+        // Re-enabling notifications should only surface new changes.
+        for (Review review : PENDING.values()) {
+            if (review.prompt == Prompt.CHANGE_NOTIFICATION) review.autoShow = false;
+        }
+    }
+
     public static void showPending(UIContext context, String key) {
         Review review = PENDING.get(key);
-        if (review != null && !review.shown) show(context, key, review);
+        if (review != null && review.autoShow) show(context, key, review);
     }
 
     public static void showNext(UIContext context) {
@@ -112,7 +156,7 @@ public final class TransferConsentUi {
             return;
         }
         for (var entry : PENDING.entrySet()) {
-            if (!entry.getValue().shown) {
+            if (entry.getValue().autoShow) {
                 show(context, entry.getKey(), entry.getValue());
                 return;
             }
@@ -139,8 +183,11 @@ public final class TransferConsentUi {
     }
 
     private static void show(UIContext context, String key, Review review) {
-        review.shown = true;
+        review.autoShow = false;
         ConsentPanel panel = new ConsentPanel(review.title);
+        if (review.prompt == Prompt.CHANGE_NOTIFICATION) {
+            panel.addNotificationButton();
+        }
         review.details.forEach(panel::line);
         panel.buttons(new UIButton(text("approve"), b -> {
             panel.close();
@@ -159,24 +206,30 @@ public final class TransferConsentUi {
     private static final class Review {
         private final IKey title;
         private final List<IKey> details;
+        private final Prompt prompt;
         private final Runnable approve;
         private final Runnable decline;
-        private boolean shown;
+        private boolean autoShow;
 
-        private Review(IKey title, List<IKey> details, Runnable approve, Runnable decline) {
+        private Review(IKey title, List<IKey> details, Prompt prompt, Runnable approve, Runnable decline) {
             this.title = title;
-            this.details = details;
+            this.details = List.copyOf(details);
+            this.prompt = prompt;
             this.approve = approve;
             this.decline = decline;
+            this.autoShow = prompt == Prompt.ALWAYS || TogetherSettings.assetSyncReceive.get();
         }
     }
 
     private static final class ConsentToggle extends UIToggle {
         private final UIText caption;
 
-        private ConsentToggle(IKey label, Consumer<UIToggle> callback) {
-            super(IKey.EMPTY, false, callback);
-            this.caption = new UIText(label);
+        private ConsentToggle(ValueBoolean option, UIButton enable) {
+            super(IKey.EMPTY, option.get(), toggle -> {
+                option.set(toggle.getValue());
+                enable.setEnabled(TogetherSettings.hasRequiredConsent());
+            });
+            this.caption = new UIText(text(option.getId()));
             this.caption.relative(this).y(0.5F).anchorY(0.5F).w(1F, -30);
             this.add(this.caption);
         }
@@ -208,6 +261,29 @@ public final class TransferConsentUi {
             this.body.column(GAP).vertical().scroll();
             this.body.relative(this.content).xy(INSET, TOP).w(1F, -INSET * 2).h(1F, -TOP - FOOTER);
             this.content.add(this.body);
+        }
+
+        private void addNotificationButton() {
+            ValueBoolean receive = TogetherSettings.assetSyncReceive;
+            UIIcon notifications = new UIIcon(Icons.BUBBLE, button -> {
+                receive.toggle();
+                if (!receive.get()) this.close();
+            }) {
+                @Override
+                protected void renderSkin(UIContext context) {
+                    super.renderSkin(context);
+                    if (receive.get()) {
+                        for (int offset = -6; offset < 6; offset++) {
+                            int x = this.area.mx() + offset;
+                            int y = this.area.my() + offset;
+                            context.batcher.box(x - 1, y - 1, x + 1, y + 1, 0xFF000000 | Colors.NEGATIVE);
+                        }
+                    }
+                }
+            };
+            notifications.tooltip(() -> text(receive.get() ? "mute_changes" : "resume_changes").get(), Direction.LEFT);
+            this.content.w(1F, -20);
+            this.icons.add(notifications);
         }
 
         private void addRow(UIElement row) {

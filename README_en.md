@@ -15,15 +15,32 @@ Together Link (mod ID: `bbs_together`) is a multiplayer collaboration extension 
 
 The current version is **2.1.3**. Fabric API is required. The mod is licensed under MIT. Multiplayer collaboration uses protocol **10**. Update both the server and the clients.
 
-## Download consent
+## Enabling Together and managing transfers
 
-The first time you open the BBS dashboard after connecting to a compatible server, **Together consent** appears. Read and check all three items, then select **Enable Together** to collaborate. You can decline or close the notice and keep using BBS. Reopen it from the BBS tools panel at any time to enable or disable Together.
+**Together consent** appears once when you join a compatible server or open your world to LAN. Together uploads and downloads are off in private single-player worlds. Your saved preferences apply again in multiplayer.
 
-- **Collaboration and uploads** share your edits, selections, and film changes with other participants. If asset uploads are enabled, the client uploads changed files according to your sync settings and server permissions.
-- **Asset downloads** start after you approve the list of changes. Review the sources, paths, total download size, and files to create, replace, delete, or add as placeholders. Use **Pending transfer reviews** to reopen a closed review.
-- **Film downloads** show the name, source, size, and SHA-256 checksum before you download a full film, branch copy, cooperative recording film, commit snapshot, or comparison. When you paste a film, the server saves the copy first. You then decide whether to download and open it.
-- **Approval** applies only to the listed content and sources for this connection. Revoking consent or disconnecting cancels pending transfers and clears temporary files. Single-player and LAN hosts read local data directly.
-- Together has no built-in project updater. To upgrade, select and confirm the version to download in Modrinth or your launcher.
+Select the first and third options, **Share BBS collaboration data** and **Allow uploads**, then choose **Enable Together**. You can leave **Acknowledge download review** unchecked. Each film or batch of assets still requires separate download approval.
+
+You can change all three options under **Settings → BBS Together → Consent**. Your device saves each choice. You decide whether to enable Together each time you connect. Turning off either required option ends collaboration for the current connection.
+
+### Change notifications and pending transfers
+
+Open **Utility panel → BBS Together Sync** to access these controls.
+
+- **Together consent** lets you reopen the prompt after declining or closing it. You can also revoke consent here after enabling Together.
+- **Pending transfer reviews** lists requests you have received. If you close a review, you can reopen it here to approve or decline the transfer.
+- **Receive change notifications** is off by default. Turn it on to see pop-ups for film, branch and asset changes, commit comparisons and snapshots. To mute these notifications, select the crossed-out speech bubble below the close button. The switch stays in sync with **Settings → BBS Together → Asset Sync**.
+
+When you mute notifications, existing requests stay in **Pending transfer reviews**. Turning notifications back on only prompts you about new changes. Opening a film, switching branches or manually checking for downloads still prompts you for approval.
+
+### Reviewing transfers
+
+- **Editing and saving** sync your edits, selections, and film changes with the server once you enable Together.
+- **Asset uploads** send changed local assets automatically according to your sync settings and server permissions when uploads are enabled.
+- **Asset downloads** require approval by batch. Review the sources, sizes, and local files to create, replace, delete, or add as placeholders.
+- **Film downloads** require separate approval for each film, branch copy, cooperative recording film, commit snapshot, or comparison. Review the name, source, size, and SHA-256 checksum. When you paste a film, the server saves the copy first. You then decide whether to download and open it.
+
+Each approval covers only the listed sources and content for the current connection. Revoking consent or disconnecting cancels pending transfers and clears temporary files. Single-player and LAN hosts read local data directly. To update the mod, select and confirm the version in Modrinth or your launcher.
 
 ## Feature overview
 
@@ -193,7 +210,7 @@ Feature domains: `morph`, `film`, `record`, `model_blocks`, `particles`, `model_
 | 2 | Put `together-link-2.1.3-1.20.1-1.20.4.jar` into the `mods/` folder on both client and server |
 | 3 | Start the server, then run `/bbsop <player> 2` from the console or as OP to set up an admin |
 | 4 | Connect all clients to the same server; client and server must run the same version |
-| 5 | Open the BBS dashboard, review the notice, and enable Together |
+| 5 | Review the consent window that appears after joining, select both required options, and choose **Enable Together** |
 
 > For Minecraft 1.21.11, follow the same steps with `together-link-2.1.3-1.21.11.jar` and BBS `2.7-1.21.11`.
 
@@ -203,10 +220,13 @@ Config file: `config/bbs/settings/bbs_together.json`.
 
 | Setting | Default | Description |
 |---|---|---|
+| `consent.accept_edits` | off | Share BBS collaboration data. Required to enable Together |
+| `consent.accept_downloads` | off | Acknowledge the review process for downloads and local file changes. Optional |
+| `consent.accept_uploads` | off | Allow uploads when using the relevant features. Required to enable Together |
 | `cdn.url` / `cdn.token` | empty | Optional read-only CDN address and token. If a download fails, the listed game server can provide the same file |
-| `cdn.download` | on | Show missing or updated assets for approval before downloading |
-| `cdn.upload` | on | Upload local changes automatically |
-| `cdn.receive` | on | Receive notifications when other players upload assets |
+| `cdn.download` | on in multiplayer, off in single-player | Show missing or updated assets for approval before downloading |
+| `cdn.upload` | on in multiplayer, off in single-player | Automatically upload local changes as permitted by the server |
+| `cdn.receive` | off | Show pop-ups for film, branch and asset changes, commit comparisons and snapshots |
 | `cdn.progress_bar` | on | Show the sync status widget in the bottom-left corner |
 | `cdn.progress_bar_always` | off | Show a small status dot while idle |
 | `server.auto_sync` | off | Watch for asset changes automatically |
@@ -297,6 +317,13 @@ Before a release, confirm each item:
 
 ### v2.1.3
 
+#### Consent and change notifications
+
+- Together now asks for consent once when you join a compatible server or open your world to LAN. Uploads and downloads are off in private single-player worlds.
+- Added **Consent** above **Asset Sync** in settings. Together saves each of the three choices. Only the first and third options are required to enable Together.
+- Moved **Together consent** and **Pending transfer reviews** under **BBS Together Sync** in the Utility panel and removed the extra message below the CDN buttons.
+- Fixed pop-ups for film, branch and asset changes, commit comparisons and snapshots appearing while **Receive change notifications** was off. You can now mute notifications directly from a pop-up. The switch updates in both settings and the Utility panel.
+
 #### Film editing and cooperative recording
 
 - Fixed a disconnect that could occur when adding a new disguise, duplicating a replay, or reordering a large replay list in multiplayer. Other editors keep their selection when the list changes.
@@ -310,7 +337,7 @@ Before a release, confirm each item:
 
 #### Transfers and compatibility
 
-- You can enable or revoke collaboration for each connection. Review sources, sizes, and local file changes before downloading films or updating a batch of assets. The client verifies the downloaded content before applying it.
+- Review sources, sizes, and local file changes before downloading films or updating a batch of assets. The client verifies the downloaded content before applying it.
 - Packet size checks now include the session identifier to prevent disconnects when a packet exceeds the game's size limit.
 - Collaboration now uses protocol **10** (adds clip editor avatar sync). Update the server and all participating clients to **2.1.3** together.
 

@@ -193,7 +193,8 @@ processResources {
 	 * first in the source-set order, so EXCLUDE keeps its fabric.mod.json and
 	 * mixin config and drops the common duplicates. */
 	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-	inputs.property "version", project.version
+	def modVersion = project.version.toString()
+	inputs.property "version", modVersion
 	inputs.property "minecraft_range", minecraftRange
 	inputs.property "bbs_range", bbsRange
 	inputs.property "loader_range", loaderRange
@@ -202,19 +203,13 @@ processResources {
 
 	filesMatching("fabric.mod.json") {
 		expand(
-			"version": project.version,
+			"version": modVersion,
 			"minecraft_range": minecraftRange,
 			"bbs_range": bbsRange,
 			"loader_range": loaderRange,
 			"java_range": javaRange
 		)
 	}
-
-	/* 原版只从 assets/<ns>/lang/*.json 解析服务端下发的 Text.translatable，而本模组的
-	 * 文本放在 BBS 自己的 L10n 表（assets/<ns>/assets/strings/*.json）里。这里补上
-	 * 一份 lang/ 副本，否则玩家看到的永远是原始语言键。副本由
-	 * scripts/gen_vanilla_lang.py 从 L10n 表生成。 */
-	from("assets/bbs_together/lang")
 
 	filesMatching("*.mixins.json") {
 		filter { line -> line.replace('${mixin_compatibility}', mixinCompatibility) }
@@ -255,8 +250,6 @@ tasks.register('checkLangCopy') {
 
 tasks.named('build') { dependsOn 'checkLangCopy' }
 
-/* lang/ 副本已在资源目录里，processResources 又会复制一遍，同一个条目会两次进入
- * jar。保留先写入的一份，丢弃重复项。 */
 tasks.named('jar') {
 	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }

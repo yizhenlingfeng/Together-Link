@@ -20,6 +20,7 @@ import mchorse.bbs_together.locks.AssetLockMode;
 import mchorse.bbs_together.locks.ClipLockData;
 import mchorse.bbs_together.locks.ClipLockGuard;
 import mchorse.bbs_together.locks.KeyframeLockData;
+import mchorse.bbs_together.ui.TransferConsentUi;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.network.PacketByteBuf;
 import net.minecraft.util.Identifier;
@@ -32,6 +33,7 @@ public final class FilmSyncCheck {
 
     public static void main(String[] args) {
         checkPacketLimit();
+        checkFilmPrompts();
         checkAdd(0);
         checkAdd(60000);
         for (String axis : List.of("x", "y", "z")) {
@@ -42,6 +44,20 @@ public final class FilmSyncCheck {
         checkCamera();
         checkSaveMerge();
         System.out.println("PASS film edits: packet limits, replay chunks, position paths, malformed metadata, camera list edits, locks and save merging");
+    }
+
+    private static void checkFilmPrompts() {
+        for (var purpose : List.of(FilmTransferOffer.Purpose.COMMIT_DIFF, FilmTransferOffer.Purpose.COMMIT_HEAD,
+            FilmTransferOffer.Purpose.SAVE, FilmTransferOffer.Purpose.BRANCH)) {
+            require(FilmTransferClient.promptFor(purpose) == TransferConsentUi.Prompt.CHANGE_NOTIFICATION,
+                purpose + " must respect the change notification setting");
+        }
+        for (var purpose : List.of(FilmTransferOffer.Purpose.OPEN, FilmTransferOffer.Purpose.COPY,
+            FilmTransferOffer.Purpose.CHECKOUT, FilmTransferOffer.Purpose.COOP)) {
+            require(FilmTransferClient.promptFor(purpose) == TransferConsentUi.Prompt.ALWAYS,
+                purpose + " needs an explicit download decision");
+        }
+        System.out.println("PASS film prompts: commit comparisons and snapshots follow the notification setting");
     }
 
     private static void checkSaveMerge() {

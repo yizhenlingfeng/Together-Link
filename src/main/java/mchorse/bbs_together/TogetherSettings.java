@@ -1,8 +1,8 @@
 package mchorse.bbs_together;
 
 import java.util.ArrayList;
+import java.util.List;
 import mchorse.bbs_mod.settings.SettingsBuilder;
-import mchorse.bbs_mod.settings.values.base.BaseValue;
 import mchorse.bbs_mod.settings.values.core.ValueString;
 import mchorse.bbs_mod.settings.values.numeric.ValueBoolean;
 import mchorse.bbs_mod.settings.values.numeric.ValueInt;
@@ -11,6 +11,8 @@ import mchorse.bbs_mod.utils.interps.Interpolations;
 import mchorse.bbs_mod.utils.colors.Color;
 import mchorse.bbs_mod.utils.colors.Colors;
 import mchorse.bbs_mod.utils.keyframes.KeyframeShape;
+import mchorse.bbs_together.values.ValueAssetSync;
+import mchorse.bbs_together.values.ValueConsent;
 import mchorse.bbs_together.values.ValueKeyframeInterpolation;
 import mchorse.bbs_together.values.ValueKeyframeShape;
 
@@ -18,6 +20,7 @@ public class TogetherSettings {
     public static final int DEFAULT_ASSET_EGRESS_KBPS = 0;
     public static final int DEFAULT_ASSET_UPLOAD_KBPS = 0;
     public static final int DEFAULT_ASSET_INGRESS_KBPS = 0;
+    private static List<ValueConsent> consentOptions;
     public static ValueString cdnUrl;
     public static ValueString cdnToken;
     public static ValueBoolean assetSyncDownload;
@@ -37,7 +40,7 @@ public class TogetherSettings {
     public static ValueInt assetUploadKbps;
     /** Total server-side asset ingress budget in KiB/s; 0 = unlimited. */
     public static ValueInt assetIngressKbps;
-    /** Files above this size are hidden from the asset manifest (0 = advertise everything). */
+    /** Per-file transfer limit in MiB. Zero disables the limit. */
     public static ValueInt assetSyncMaxMb;
     public static ValueKeyframeShape defaultKeyframeShape;
     public static ValueBoolean defaultKeyframeInterpolationEnabled;
@@ -46,138 +49,113 @@ public class TogetherSettings {
     public static ValueInt defaultKeyframeColor;
     public static ValueBoolean editLockClips;
     public static ValueInt behaviorLogLimit;
-    /** Cooperative recording: how long invitees have to accept a request (seconds). */
     public static ValueInt coopInviteSeconds;
 
     public static void register(SettingsBuilder settingsBuilder) {
+        settingsBuilder.category("consent");
+        consentOptions = List.of(
+            new ValueConsent("accept_edits", true),
+            new ValueConsent("accept_downloads", false),
+            new ValueConsent("accept_uploads", true)
+        );
+        consentOptions.forEach(settingsBuilder::register);
+
         settingsBuilder.category("cdn");
         cdnUrl = settingsBuilder.getString("url", "");
         cdnToken = settingsBuilder.getString("token", "");
-        assetSyncDownload = settingsBuilder.getBoolean("download", true);
-        assetSyncUpload = settingsBuilder.getBoolean("upload", true);
-        assetSyncReceive = settingsBuilder.getBoolean("receive", false);
+        assetSyncDownload = new ValueAssetSync("download", true);
+        assetSyncUpload = new ValueAssetSync("upload", true);
+        assetSyncReceive = new ValueAssetSync("receive", false);
+        settingsBuilder.register(assetSyncDownload);
+        settingsBuilder.register(assetSyncUpload);
+        settingsBuilder.register(assetSyncReceive);
         assetSyncProgressBar = settingsBuilder.getBoolean("progress_bar", true);
         assetSyncProgressBarAlways = settingsBuilder.getBoolean("progress_bar_always", false);
         settingsBuilder.category("server");
-        /* Auto sync: react to server/local asset changes without manual resync/upload. */
         assetAutoSync = settingsBuilder.getBoolean("auto_sync", false);
         assetAutoSyncCooldownSec = settingsBuilder.getInt("auto_sync_cooldown_sec", 20, 5, 300);
-        /* Server->client asset pacing: pause between slice batches. 1024 KB every 10 ms is just
-         * "no artificial limit" (the link is the limit); raise the interval to slow a single
-         * player down without touching everybody else. */
         assetSendIntervalMs = settingsBuilder.getInt("asset_send_interval_ms", 10, 0, 10000);
         assetSendBatchKb = settingsBuilder.getInt("asset_send_batch_kb", 1024, 30, 8192);
-        /* The pacing above is per player, so several clients pulling at once multiply it.
-         * 0 = no shared ceiling. Set it, e.g. 8192, when several people downloading at the same
-         * time start kicking clients off again. */
         assetEgressKbps = settingsBuilder.getInt("asset_egress_kbps", DEFAULT_ASSET_EGRESS_KBPS, 0, 1048576);
-        /* Client->server upload pacing: pause between files and between slice batches. */
         assetUploadIntervalMs = settingsBuilder.getInt("asset_upload_interval_ms", 10, 0, 10000);
         assetUploadBatchKb = settingsBuilder.getInt("asset_upload_batch_kb", 4096, 30, 8192);
-        /* Same idea on the sending side: an upload that saturates the local uplink is what
-         * makes the game time out, and a fixed sleep between batches never actually capped the
-         * rate. 4 MiB/s is a fast home uplink; 0 disables the cap. */
         assetUploadKbps = settingsBuilder.getInt("asset_upload_kbps", DEFAULT_ASSET_UPLOAD_KBPS, 0, 1048576);
-        /* Server-side backstop for uploads. Client-side asset_upload_kbps is cooperative only;
-         * this shared budget is enforced in the server's asset write worker. 0 = unlimited. */
         assetIngressKbps = settingsBuilder.getInt("asset_ingress_kbps", DEFAULT_ASSET_INGRESS_KBPS, 0, 1048576);
-        /* The single asset size ceiling, for downloads and uploads alike.
-         * Server side it keeps oversized files out of the manifest, so nobody downloads them in
-         * the background and the initial sync stays small (one 700 MB screen recording pushed to
-         * every player on join gets them dropped by the read timeout). Client
-         * side the same number is the download and upload ceiling, so both ends agree.
-         * 0 = no ceiling: sync everything. */
         assetSyncMaxMb = settingsBuilder.getInt("asset_sync_max_mb", 256, 0, 2048);
         settingsBuilder.category("keyframes");
         defaultKeyframeShape = new ValueKeyframeShape("default_shape", KeyframeShape.SQUARE);
-        settingsBuilder.register((BaseValue)defaultKeyframeShape);
+        settingsBuilder.register(defaultKeyframeShape);
         defaultKeyframeInterpolationEnabled = settingsBuilder.getBoolean("default_interpolation_enabled", false);
         defaultKeyframeInterpolation = new ValueKeyframeInterpolation("default_interpolation", 0);
-        settingsBuilder.register((BaseValue)defaultKeyframeInterpolation);
+        settingsBuilder.register(defaultKeyframeInterpolation);
         defaultKeyframeColorEnabled = settingsBuilder.getBoolean("default_color_enabled", false);
         defaultKeyframeColor = settingsBuilder.getInt("default_color", -1).color();
         editLockClips = settingsBuilder.getBoolean("edit_lock_clips", false);
         settingsBuilder.category("behaviors");
         behaviorLogLimit = settingsBuilder.getInt("behavior_log_limit", 1000, 100, 50000);
         settingsBuilder.category("coop");
-        /* How long invitees have to accept a cooperative recording request. */
         coopInviteSeconds = settingsBuilder.getInt("coop_invite_seconds", 60, 10, 600);
     }
 
-    /**
-     * How many behavior entries the server keeps at most (oldest get evicted).
-     * Read on the server side; safe before settings load.
-     */
-    public static int getBehaviorLogLimit()
-    {
-        return behaviorLogLimit == null ? 1000 : Math.max(100, (Integer) behaviorLogLimit.get());
+    public static List<ValueConsent> consentOptions() {
+        return consentOptions;
     }
 
-    public static int getAssetEgressKbps()
-    {
-        return assetEgressKbps == null ? DEFAULT_ASSET_EGRESS_KBPS : Math.max(0, (Integer) assetEgressKbps.get());
+    public static boolean hasRequiredConsent() {
+        return consentOptions.stream().allMatch(ValueConsent::isSatisfied);
     }
 
-    /** This client's upload budget in KiB/s; 0 means unlimited. */
-    public static int getAssetUploadKbps()
-    {
-        return assetUploadKbps == null ? DEFAULT_ASSET_UPLOAD_KBPS : Math.max(0, (Integer) assetUploadKbps.get());
+    public static int getBehaviorLogLimit() {
+        return behaviorLogLimit == null ? 1000 : Math.max(100, behaviorLogLimit.get());
     }
 
-    /** Server-side asset ingress budget in KiB/s; 0 means unlimited. */
-    public static int getAssetIngressKbps()
-    {
-        return assetIngressKbps == null ? DEFAULT_ASSET_INGRESS_KBPS : Math.max(0, (Integer) assetIngressKbps.get());
+    public static int getAssetEgressKbps() {
+        return assetEgressKbps == null ? DEFAULT_ASSET_EGRESS_KBPS : Math.max(0, assetEgressKbps.get());
     }
 
-    /** Server-side sync size ceiling in MiB; files above it are never advertised. 0 = no ceiling. */
-    public static int getAssetSyncMaxMb()
-    {
-        return assetSyncMaxMb == null ? 256 : Math.max(0, (Integer) assetSyncMaxMb.get());
+    public static int getAssetUploadKbps() {
+        return assetUploadKbps == null ? DEFAULT_ASSET_UPLOAD_KBPS : Math.max(0, assetUploadKbps.get());
     }
 
-    public static int getCoopInviteSeconds()
-    {
-        return coopInviteSeconds == null ? 60 : Math.max(10, (Integer) coopInviteSeconds.get());
+    public static int getAssetIngressKbps() {
+        return assetIngressKbps == null ? DEFAULT_ASSET_INGRESS_KBPS : Math.max(0, assetIngressKbps.get());
+    }
+
+    public static int getAssetSyncMaxMb() {
+        return assetSyncMaxMb == null ? 256 : Math.max(0, assetSyncMaxMb.get());
+    }
+
+    public static int getCoopInviteSeconds() {
+        return coopInviteSeconds == null ? 60 : Math.max(10, coopInviteSeconds.get());
     }
 
     public static KeyframeShape getDefaultKeyframeShape() {
-        int n = defaultKeyframeShape == null ? 0 : (Integer)defaultKeyframeShape.get();
-        KeyframeShape[] keyframeShapeArray = KeyframeShape.values();
-        return n >= 0 && n < keyframeShapeArray.length ? keyframeShapeArray[n] : KeyframeShape.SQUARE;
+        int index = defaultKeyframeShape == null ? 0 : defaultKeyframeShape.get();
+        KeyframeShape[] shapes = KeyframeShape.values();
+        return index >= 0 && index < shapes.length ? shapes[index] : KeyframeShape.SQUARE;
     }
 
     public static IInterp getDefaultKeyframeInterpolation() {
-        int n = defaultKeyframeInterpolation == null ? 0 : (Integer)defaultKeyframeInterpolation.get();
-        ArrayList arrayList = new ArrayList(Interpolations.MAP.values());
-        return n >= 0 && n < arrayList.size() ? (IInterp)arrayList.get(n) : Interpolations.LINEAR;
+        int index = defaultKeyframeInterpolation == null ? 0 : defaultKeyframeInterpolation.get();
+        List<IInterp> interpolations = new ArrayList<>(Interpolations.MAP.values());
+        return index >= 0 && index < interpolations.size() ? interpolations.get(index) : Interpolations.LINEAR;
     }
 
     public static boolean shouldApplyDefaultKeyframeInterpolation() {
-        return defaultKeyframeInterpolationEnabled != null && (Boolean)defaultKeyframeInterpolationEnabled.get() != false;
+        return defaultKeyframeInterpolationEnabled != null && defaultKeyframeInterpolationEnabled.get();
     }
 
-    private static boolean shouldApplyDefaultKeyframeColor() {
-        return defaultKeyframeColorEnabled != null && (Boolean)defaultKeyframeColorEnabled.get() != false;
-    }
-
-    /**
-     * The colour to stamp on a new keyframe, or {@code null} when the colour default is off or
-     * unset, in which case the keyframe keeps whatever BBS gave it.
-     */
     public static Color getDefaultKeyframeColor() {
-        if (!TogetherSettings.shouldApplyDefaultKeyframeColor() || defaultKeyframeColor == null) {
+        if (defaultKeyframeColorEnabled == null || !defaultKeyframeColorEnabled.get() || defaultKeyframeColor == null) {
             return null;
         }
 
-        int value = (Integer)defaultKeyframeColor.get();
-
-        /* The settings value is a plain RGB int, so give it an opaque alpha. */
+        int value = defaultKeyframeColor.get();
         return value == -1 ? null : Color.rgba(value | Colors.A100);
     }
 
     public static boolean shouldEditLockClips() {
-        return editLockClips != null && (Boolean)editLockClips.get();
+        return editLockClips != null && editLockClips.get();
     }
 }
 

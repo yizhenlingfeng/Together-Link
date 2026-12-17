@@ -1,5 +1,6 @@
 package mchorse.bbs_together.network;
 
+import mchorse.bbs_together.TogetherSettings;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayNetworkHandler;
@@ -8,7 +9,7 @@ import net.minecraft.network.PacketByteBuf;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** The player's choice and all transfer permissions belong to one play connection. */
+/** Each connection needs its own handshake, even when the checkboxes are preselected. */
 public final class TogetherClientConsent {
     private static volatile ClientPlayNetworkHandler connection;
     private static volatile Session choice;
@@ -22,16 +23,19 @@ public final class TogetherClientConsent {
     }
 
     public static boolean available() {
-        return connection != null && connection == MinecraftClient.getInstance().getNetworkHandler()
+        MinecraftClient client = MinecraftClient.getInstance();
+        // The integrated server advertises Together even before the host opens it to LAN.
+        return connection != null && connection == client.getNetworkHandler()
+            && !client.isConnectedToLocalServer()
             && TogetherClientNetworking.canSend(TogetherServerNetwork.SERVER_HELLO);
     }
 
-    public static boolean firstPrompt() {
-        if (prompted || !available()) {
-            return false;
-        }
+    public static boolean shouldPrompt() {
+        return !prompted && choice == null && available();
+    }
+
+    public static void markPrompted() {
         prompted = true;
-        return true;
     }
 
     public static boolean requested() {
@@ -39,7 +43,7 @@ public final class TogetherClientConsent {
     }
 
     public static void enable() {
-        if (!available() || choice != null) {
+        if (!available() || choice != null || !TogetherSettings.hasRequiredConsent()) {
             return;
         }
         Session selected = new Session(connection);
@@ -74,7 +78,12 @@ public final class TogetherClientConsent {
         if (selected == null) {
             return;
         }
-        TogetherClientNetwork.reset();
+        // Revoking from settings bypasses dashboard close. Release BBS damage control before reset.
+        try {
+            TogetherClientNetwork.sendFilmScreen("");
+        } finally {
+            TogetherClientNetwork.reset();
+        }
         if (connection == MinecraftClient.getInstance().getNetworkHandler()) {
             PacketByteBuf buf = PacketByteBufs.create();
             buf.writeUuid(selected.id);

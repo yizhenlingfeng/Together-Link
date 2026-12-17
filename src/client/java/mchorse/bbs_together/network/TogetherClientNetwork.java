@@ -80,6 +80,7 @@ import mchorse.bbs_together.ReplayBackupSlots;
 import mchorse.bbs_together.ReplayIndexes;
 import mchorse.bbs_together.ReplayStructureRecovery;
 import mchorse.bbs_together.TogetherSettings;
+import mchorse.bbs_together.ui.TransferConsentUi;
 import mchorse.bbs_together.commits.FilmCommit;
 import mchorse.bbs_together.locks.AssetLock;
 import mchorse.bbs_together.locks.AssetLockClient;
@@ -702,7 +703,7 @@ public class TogetherClientNetwork {
         TogetherClientConsent.clearChoice();
         FilmTransferClient.reset();
         AssetTransferClient.reset();
-        mchorse.bbs_together.ui.TransferConsentUi.clear();
+        TransferConsentUi.clear();
         resyncMode = 0;
         autoLastDir.clear();
         autoLastDirMs.clear();
@@ -1986,14 +1987,13 @@ public class TogetherClientNetwork {
         TogetherClientNetworking.send((Identifier)TogetherServerNetwork.SERVER_ASSET_RESYNC, (PacketByteBuf)buf);
     }
 
-    /** Tell the server whether we want pushed assets at all (assetSyncReceive). */
-    private static void sendSyncPref() {
+    public static void sendSyncPref() {
         if (!isBBSTogetherOnServer || MinecraftClient.getInstance().player == null) {
             return;
         }
         PacketByteBuf buf = PacketByteBufs.create();
-        buf.writeBoolean(((Boolean)TogetherSettings.assetSyncReceive.get()).booleanValue());
-        TogetherClientNetworking.send((Identifier)TogetherServerNetwork.SERVER_SYNC_PREF, (PacketByteBuf)buf);
+        buf.writeBoolean(TogetherSettings.assetSyncReceive.get());
+        TogetherClientNetworking.send(TogetherServerNetwork.SERVER_SYNC_PREF, buf);
     }
 
     /**

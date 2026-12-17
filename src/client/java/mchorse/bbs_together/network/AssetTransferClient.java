@@ -218,9 +218,11 @@ final class AssetTransferClient {
         CdnDownloader.Source cdn = changes.stream().anyMatch(Change::download) ? CdnDownloader.configured() : null;
         if (cdn != null && !usesCdn(changes, cdn)) cdn = null;
         Plan plan = new Plan(source, TransferConsentUi.serverAddress(), cdn, List.copyOf(changes));
-        if (plan.equals(pending) || (!manual && plan.equals(declined))) return;
+        // A manual check must be able to reopen the same plan after its notification was muted.
+        if (!manual && (plan.equals(pending) || plan.equals(declined))) return;
         pending = plan;
         TransferConsentUi.offer(REVIEW, TransferConsentUi.text("assets"), details(plan.server, cdn, plan.changes),
+            manual ? TransferConsentUi.Prompt.ALWAYS : TransferConsentUi.Prompt.CHANGE_NOTIFICATION,
             () -> approve(plan), () -> {
                 if (pending == plan) {
                     pending = null;
@@ -476,7 +478,7 @@ final class AssetTransferClient {
                 if (!session.active()) return;
                 String address = TransferConsentUi.serverAddress();
                 TransferConsentUi.offer("delete:" + modelId, TransferConsentUi.text("delete_model").format(modelId),
-                    details(address, null, changes),
+                    details(address, null, changes), TransferConsentUi.Prompt.CHANGE_NOTIFICATION,
                     () -> WRITER.execute(() -> applyLocal(session, changes, null)), () -> {});
             });
         });

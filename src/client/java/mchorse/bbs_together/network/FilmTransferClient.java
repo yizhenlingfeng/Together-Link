@@ -94,6 +94,11 @@ public final class FilmTransferClient {
             && request.film.equals(offer.film()) && request.copy == (offer.purpose() == FilmTransferOffer.Purpose.COPY);
     }
 
+    static TransferConsentUi.Prompt promptFor(FilmTransferOffer.Purpose purpose) {
+        // Only user-initiated transfers carry a request ID. The commit pane refreshes in the background.
+        return purpose.hasRequest() ? TransferConsentUi.Prompt.ALWAYS : TransferConsentUi.Prompt.CHANGE_NOTIFICATION;
+    }
+
     private static void review(TogetherClientConsent.Session session, FilmTransferOffer offer) {
         if (!isCurrent(session, offer) || offer.bytes() <= 0 || offer.bytes() > FilmTransferOffer.MAX_BYTES
             || !offer.digest().matches("[a-f0-9]{64}")) return;
@@ -112,7 +117,8 @@ public final class FilmTransferClient {
             details.add(TransferConsentUi.text("film_replace"));
         }
         String key = key(offer.id());
-        TransferConsentUi.offer(key, TransferConsentUi.text("film_" + offer.purpose().name().toLowerCase(java.util.Locale.ROOT)), details,
+        IKey title = TransferConsentUi.text("film_" + offer.purpose().name().toLowerCase(java.util.Locale.ROOT));
+        TransferConsentUi.offer(key, title, details, promptFor(offer.purpose()),
             () -> {
                 if (DOWNLOADS.get(offer.id()) != transfer || !isCurrent(session, offer)) return;
                 transfer.approved = true;
